@@ -387,34 +387,78 @@ function showTab(t){
 }
 
 // ===== マッチング判定（コア） =====
+// 勤務地の正規化: ローマ字/英語の都道府県・エリア名 → 日本語
+const PREF_ROMAJI={hokkaido:"北海道",aomori:"青森",iwate:"岩手",miyagi:"宮城",akita:"秋田",yamagata:"山形",fukushima:"福島",ibaraki:"茨城",tochigi:"栃木",gunma:"群馬",saitama:"埼玉",chiba:"千葉",tokyo:"東京",kanagawa:"神奈川",niigata:"新潟",toyama:"富山",ishikawa:"石川",fukui:"福井",yamanashi:"山梨",nagano:"長野",gifu:"岐阜",shizuoka:"静岡",aichi:"愛知",mie:"三重",shiga:"滋賀",kyoto:"京都",osaka:"大阪",hyogo:"兵庫",nara:"奈良",wakayama:"和歌山",tottori:"鳥取",shimane:"島根",okayama:"岡山",hiroshima:"広島",yamaguchi:"山口",tokushima:"徳島",kagawa:"香川",ehime:"愛媛",kochi:"高知",fukuoka:"福岡",saga:"佐賀",nagasaki:"長崎",kumamoto:"熊本",oita:"大分",miyazaki:"宮崎",kagoshima:"鹿児島",okinawa:"沖縄"};
+const AREA_KANTO=["東京","神奈川","埼玉","千葉","茨城","栃木","群馬"];
+const AREA_KANSAI=["大阪","兵庫","京都","滋賀","奈良","和歌山"];
+const AREA_TOKAI=["愛知","岐阜","三重","静岡"];
+const AREA_KYUSHU=["福岡","佐賀","長崎","熊本","大分","宮崎","鹿児島"];
+const AREA_TOHOKU=["青森","岩手","宮城","秋田","山形","福島"];
+const AREA_SHIKOKU=["徳島","香川","愛媛","高知"];
+const AREA_CHUGOKU=["鳥取","島根","岡山","広島","山口"];
+const AREA_MAP={kanto:AREA_KANTO,"関東":AREA_KANTO,kansai:AREA_KANSAI,kinki:AREA_KANSAI,"関西":AREA_KANSAI,"近畿":AREA_KANSAI,tokai:AREA_TOKAI,"東海":AREA_TOKAI,kyushu:AREA_KYUSHU,"九州":AREA_KYUSHU,tohoku:AREA_TOHOKU,"東北":AREA_TOHOKU,shikoku:AREA_SHIKOKU,"四国":AREA_SHIKOKU,chugoku:AREA_CHUGOKU,"中国地方":AREA_CHUGOKU};
+// 勤務地文字列 → 正規化トークン一覧(区切り: 、,/・ 空白 改行。末尾の都/府/県を除去)
+function locTokens(s){
+  const out=new Set();
+  String(s||"").split(/[、,，\/・\s\n]+/).filter(Boolean).forEach(raw=>{
+    const lower=raw.toLowerCase();
+    // エリア名(関東/Kansai等) → 都道府県に展開
+    if(AREA_MAP[lower]){AREA_MAP[lower].forEach(p=>out.add(p));return;}
+    if(/^[a-z-]+$/.test(lower)){
+      // ローマ字: 末尾の ken/fu/shi を除いて都道府県辞書を引く
+      const base=lower.replace(/[-]?(ken|fu|shi|si)$/,"");
+      if(PREF_ROMAJI[lower])out.add(PREF_ROMAJI[lower]);
+      else if(PREF_ROMAJI[base])out.add(PREF_ROMAJI[base]);
+      return; // 辞書にないローマ字(地名の市区等)は判定材料にしない
+    }
+    const t=raw.replace(/(都|府|県)$/,"");
+    if(t)out.add(t);
+  });
+  return [...out];
+}
+// 介護資格の上下関係(上位資格は下位要件を満たす)
+const QUAL_LADDER={"初任者研修":["初任者研修","実務者研修","介護福祉士"],"実務者研修":["実務者研修","介護福祉士"]};
+function hasQual(quals,req){
+  return (QUAL_LADDER[req]||[req]).some(q=>quals.includes(q));
+}
+// 給与レンジ表示(「21〜?万」を出さない)
+function fmtSalaryRange(j){
+  if(j.salaryMin&&j.salaryMax)return j.salaryMin===j.salaryMax?`${j.salaryMin}万円`:`${j.salaryMin}〜${j.salaryMax}万円`;
+  if(j.salaryMin)return `${j.salaryMin}万円〜`;
+  if(j.salaryMax)return `〜${j.salaryMax}万円`;
+  return "-";
+}
+// 各条件は ok(✓)/ng(✕)/na(−判定不可) の3状態。スコアは判定できた項目のみで算出
 function evalMatch(c,j){
   const checks=[];
   const visaOK=!(j.visas&&j.visas.length)||j.visas.includes(c.visa);
-  checks.push({k:"在留資格",ok:visaOK,hard:true,d:`本人: ${c.visa||"未設定"} ／ 受入: ${(j.visas&&j.visas.length)?j.visas.join("・"):"制限なし"}`});
+  checks.push({k:"在留資格",state:visaOK?"ok":"ng",hard:true,d:`本人: ${c.visa||"未設定"} ／ 受入: ${(j.visas&&j.visas.length)?j.visas.join("・"):"制限なし"}`});
   const jpOK=!j.jpLevel||JPLV[c.jpLevel||""]>=JPLV[j.jpLevel];
-  checks.push({k:"日本語",ok:jpOK,hard:true,d:`本人: ${c.jpLevel||"未取得"} ／ 要件: ${j.jpLevel||"不問"}以上`});
+  checks.push({k:"日本語",state:jpOK?"ok":"ng",hard:true,d:`本人: ${c.jpLevel||"未取得"} ／ 要件: ${j.jpLevel||"不問"}以上`});
   const req=j.reqQuals||[];
-  const missing=req.filter(q=>!(c.quals||[]).includes(q));
-  checks.push({k:"資格",ok:missing.length===0,hard:false,d:missing.length?`不足: ${missing.join("・")}`:(req.length?`要件充足（${req.join("・")}）`:"資格不問")});
-  let locOK=true,locD="どちらか未設定のため判定対象外";
+  const missing=req.filter(q=>!hasQual(c.quals||[],q));
+  checks.push({k:"資格",state:missing.length===0?"ok":"ng",hard:false,d:missing.length?`不足: ${missing.join("・")}`:(req.length?`要件充足（${req.join("・")}）`:"資格不問")});
+  let locState="na",locD="どちらか未入力のため判定対象外";
   if(j.location&&c.desiredLoc){
-    const wants=c.desiredLoc.split(/[、,\/・\s]+/).filter(Boolean);
-    locOK=wants.some(w=>j.location.includes(w)||w.includes(j.location));
+    const ct=locTokens(c.desiredLoc),jt=locTokens(j.location);
+    locState=(ct.length&&jt.length&&ct.some(a=>jt.some(b=>a.includes(b)||b.includes(a))))?"ok":"ng";
     locD=`希望: ${c.desiredLoc} ／ 勤務地: ${j.location}`;
   }
-  checks.push({k:"勤務地",ok:locOK,hard:false,d:locD});
-  let salOK=true,salD="どちらか未設定のため判定対象外";
+  checks.push({k:"勤務地",state:locState,hard:false,d:locD});
+  let salState="na",salD="どちらか未入力のため判定対象外";
   if(c.desiredSalary&&(j.salaryMax||j.salaryMin)){
-    const mx=j.salaryMax||j.salaryMin;
-    salOK=mx>=c.desiredSalary;
-    salD=`希望: ${c.desiredSalary}万円 ／ 提示: ${j.salaryMin||"?"}〜${j.salaryMax||"?"}万円`;
+    salState=(j.salaryMax||j.salaryMin)>=c.desiredSalary?"ok":"ng";
+    salD=`希望: ${c.desiredSalary}万円 ／ 提示: ${fmtSalaryRange(j)}`;
   }
-  checks.push({k:"給与",ok:salOK,hard:false,d:salD});
+  checks.push({k:"給与",state:salState,hard:false,d:salD});
   const nightOK=!(j.night==="必須"&&c.night==="不可");
-  checks.push({k:"夜勤",ok:nightOK,hard:false,d:`求人: ${j.night||"なし"} ／ 本人: ${c.night||"応相談"}`});
-  const passed=checks.filter(x=>x.ok).length;
-  const hardNG=checks.some(x=>x.hard&&!x.ok);
-  return {checks,score:Math.round(passed/checks.length*100),hardNG,passed,total:checks.length};
+  checks.push({k:"夜勤",state:nightOK?"ok":"ng",hard:false,d:`求人: ${j.night||"なし"} ／ 本人: ${c.night||"応相談"}`});
+  const passed=checks.filter(x=>x.state==="ok").length;
+  const failed=checks.filter(x=>x.state==="ng").length;
+  const unknown=checks.filter(x=>x.state==="na").length;
+  const denom=passed+failed;
+  const hardNG=checks.some(x=>x.hard&&x.state==="ng");
+  return {checks,score:denom?Math.round(passed/denom*100):0,hardNG,passed,failed,unknown,denom,total:checks.length};
 }
 
 // ===== ダッシュボード =====
@@ -542,7 +586,7 @@ function notifyHighMatch(c){
   if(!NOTIFY_URL)return;
   const hits=DB.jobs.filter(j=>j.status==="募集中")
     .map(j=>({j,m:evalMatch(c,j)}))
-    .filter(x=>!x.m.hardNG&&x.m.score>=80)
+    .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=4) // 未入力だらけの高スコアでは通知しない
     .sort((a,b)=>b.m.score-a.m.score);
   if(!hits.length)return;
   const lines=hits.slice(0,5).map(x=>`・${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}%`);
@@ -586,7 +630,7 @@ function renderJobs(){
     <td>${esc(j.company)}</td>
     <td>${esc(j.jobType||"-")}</td>
     <td>${esc(j.location||"-")}</td>
-    <td>${j.salaryMin||j.salaryMax?`${j.salaryMin||"?"}〜${j.salaryMax||"?"}万`:"-"}</td>
+    <td>${fmtSalaryRange(j)}</td>
     <td>${(j.reqQuals||[]).map(x=>`<span class="badge b-gray">${esc(x)}</span>`).join(" ")||"不問"}</td>
     <td>${(j.visas||[]).map(x=>`<span class="badge b-teal">${esc(x)}</span>`).join(" ")||"制限なし"}</td>
     <td>${esc(j.jpLevel||"不問")}</td>
@@ -668,8 +712,8 @@ function refreshMatchTargets(){
 }
 document.getElementById("matchMode").addEventListener("change",refreshMatchTargets);
 function chipHtml(ch){
-  const cls=ch.d.includes("判定対象外")?"c-na":(ch.ok?"c-ok":"c-ng");
-  const mark=ch.d.includes("判定対象外")?"−":(ch.ok?"✓":"✕");
+  const cls=ch.state==="na"?"c-na":(ch.state==="ok"?"c-ok":"c-ng");
+  const mark=ch.state==="na"?"−":(ch.state==="ok"?"✓":"✕");
   return `<span class="chip ${cls}" title="${esc(ch.d)}">${mark} ${ch.k}</span>`;
 }
 function renderMatch(){
@@ -688,7 +732,7 @@ function renderMatch(){
     const c=DB.cands.find(x=>x.id===tid);if(!c){box.innerHTML="";return;}
     let jobs=DB.jobs;
     if(onlyOpen)jobs=jobs.filter(j=>j.status==="募集中");
-    rows=jobs.map(j=>({label:`${j.title}`,sub:`${j.company} / ${j.location||"勤務地未設定"} / ${j.salaryMin||"?"}〜${j.salaryMax||"?"}万円`,m:evalMatch(c,j),id:j.id,type:"job"}));
+    rows=jobs.map(j=>({label:`${j.title}`,sub:`${j.company} / ${j.location||"勤務地未設定"} / ${fmtSalaryRange(j)}`,m:evalMatch(c,j),id:j.id,type:"job"}));
   }
   rows.sort((a,b)=>(a.m.hardNG?1:0)-(b.m.hardNG?1:0)||b.m.score-a.m.score);
   box.innerHTML=rows.length?rows.map(r=>{
@@ -697,12 +741,13 @@ function renderMatch(){
     return `<div class="match-row" style="${r.m.hardNG?"opacity:.65":""}">
       <div class="match-head">
         <span class="pct ${cls}">${p}%</span>${bar}
+        <span class="small" style="white-space:nowrap">確認済 ${r.m.passed}/${r.m.denom}項目${r.m.unknown?`・未入力 ${r.m.unknown}件`:""}</span>
         <span class="name">${esc(r.label)}</span>
         <span class="small">${esc(r.sub)}</span>
-        ${r.m.hardNG?'<span class="badge b-red">不可（在留資格/日本語）</span>':(p===100?'<span class="badge b-green">完全マッチ</span>':"")}
+        ${r.m.hardNG?'<span class="badge b-red">不可（在留資格/日本語）</span>':(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
       </div>
       <div style="margin-top:8px">${r.m.checks.map(chipHtml).join("")}</div>
-      <div class="small" style="margin-top:6px">${r.m.checks.filter(x=>!x.ok).map(x=>`<div>✕ <b>${x.k}</b>: ${esc(x.d)}</div>`).join("")||"すべての条件に適合しています"}</div>
+      <div class="small" style="margin-top:6px">${r.m.checks.filter(x=>x.state==="ng").map(x=>`<div>✕ <b>${x.k}</b>: ${esc(x.d)}</div>`).join("")||"判定できた条件はすべて適合しています"}</div>
     </div>`;
   }).join(""):'<div class="card empty">対象データがありません</div>';
 }

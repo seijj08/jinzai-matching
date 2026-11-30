@@ -764,21 +764,55 @@ function parseJobWithAI_(body) {
 // =====================================================================
 var JPLV_ = { "N1": 5, "N2": 4, "N3": 3, "N4": 2, "JFT-Basic": 2, "N5": 1, "": 0 };
 
+// 勤務地正規化(アプリのlocTokensと同一ロジック)
+var PREF_ROMAJI_ = { hokkaido: "北海道", aomori: "青森", iwate: "岩手", miyagi: "宮城", akita: "秋田", yamagata: "山形", fukushima: "福島", ibaraki: "茨城", tochigi: "栃木", gunma: "群馬", saitama: "埼玉", chiba: "千葉", tokyo: "東京", kanagawa: "神奈川", niigata: "新潟", toyama: "富山", ishikawa: "石川", fukui: "福井", yamanashi: "山梨", nagano: "長野", gifu: "岐阜", shizuoka: "静岡", aichi: "愛知", mie: "三重", shiga: "滋賀", kyoto: "京都", osaka: "大阪", hyogo: "兵庫", nara: "奈良", wakayama: "和歌山", tottori: "鳥取", shimane: "島根", okayama: "岡山", hiroshima: "広島", yamaguchi: "山口", tokushima: "徳島", kagawa: "香川", ehime: "愛媛", kochi: "高知", fukuoka: "福岡", saga: "佐賀", nagasaki: "長崎", kumamoto: "熊本", oita: "大分", miyazaki: "宮崎", kagoshima: "鹿児島", okinawa: "沖縄" };
+var AREA_MAP_ = {
+  kanto: ["東京", "神奈川", "埼玉", "千葉", "茨城", "栃木", "群馬"], "関東": ["東京", "神奈川", "埼玉", "千葉", "茨城", "栃木", "群馬"],
+  kansai: ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"], kinki: ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"], "関西": ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"], "近畿": ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"],
+  tokai: ["愛知", "岐阜", "三重", "静岡"], "東海": ["愛知", "岐阜", "三重", "静岡"],
+  kyushu: ["福岡", "佐賀", "長崎", "熊本", "大分", "宮崎", "鹿児島"], "九州": ["福岡", "佐賀", "長崎", "熊本", "大分", "宮崎", "鹿児島"],
+  tohoku: ["青森", "岩手", "宮城", "秋田", "山形", "福島"], "東北": ["青森", "岩手", "宮城", "秋田", "山形", "福島"],
+  shikoku: ["徳島", "香川", "愛媛", "高知"], "四国": ["徳島", "香川", "愛媛", "高知"],
+  chugoku: ["鳥取", "島根", "岡山", "広島", "山口"], "中国地方": ["鳥取", "島根", "岡山", "広島", "山口"]
+};
+function locTokens_(s) {
+  var out = {};
+  String(s || "").split(/[、,，\/・\s\n]+/).filter(Boolean).forEach(function (raw) {
+    var lower = raw.toLowerCase();
+    if (AREA_MAP_[lower]) { AREA_MAP_[lower].forEach(function (p) { out[p] = 1; }); return; }
+    if (/^[a-z-]+$/.test(lower)) {
+      var base = lower.replace(/-?(ken|fu|shi|si)$/, "");
+      if (PREF_ROMAJI_[lower]) out[PREF_ROMAJI_[lower]] = 1;
+      else if (PREF_ROMAJI_[base]) out[PREF_ROMAJI_[base]] = 1;
+      return;
+    }
+    var t = raw.replace(/(都|府|県)$/, "");
+    if (t) out[t] = 1;
+  });
+  return Object.keys(out);
+}
+// 介護資格の上下関係
+var QUAL_LADDER_ = { "初任者研修": ["初任者研修", "実務者研修", "介護福祉士"], "実務者研修": ["実務者研修", "介護福祉士"] };
+function hasQual_(quals, req) {
+  return (QUAL_LADDER_[req] || [req]).some(function (q) { return quals.indexOf(q) >= 0; });
+}
+
+// アプリのevalMatchと同一: 判定できた項目のみでスコア算出。determined=判定できた項目数
 function matchScore_(c, j) {
-  var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0;
-  var jpOK = !j.jpLevel || (JPLV_[c.jpLevel || ""] || 0) >= (JPLV_[j.jpLevel] || 0);
+  var passed = 0, failed = 0;
+  function judge(ok) { if (ok) passed++; else failed++; }
+  var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0; judge(visaOK);
+  var jpOK = !j.jpLevel || (JPLV_[c.jpLevel || ""] || 0) >= (JPLV_[j.jpLevel] || 0); judge(jpOK);
   var req = j.reqQuals || [];
-  var qualOK = req.every(function (q) { return (c.quals || []).indexOf(q) >= 0; });
-  var locOK = true;
+  judge(req.every(function (q) { return hasQual_(c.quals || [], q); }));
   if (j.location && c.desiredLoc) {
-    var wants = String(c.desiredLoc).split(/[、,\/・\s]+/).filter(Boolean);
-    locOK = wants.some(function (w) { return j.location.indexOf(w) >= 0 || w.indexOf(j.location) >= 0; });
+    var ct = locTokens_(c.desiredLoc), jt = locTokens_(j.location);
+    judge(ct.length && jt.length && ct.some(function (a) { return jt.some(function (b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }); }));
   }
-  var salOK = true;
-  if (c.desiredSalary && (j.salaryMax || j.salaryMin)) { salOK = (j.salaryMax || j.salaryMin) >= c.desiredSalary; }
-  var nightOK = !(j.night === "必須" && c.night === "不可");
-  var passed = [visaOK, jpOK, qualOK, locOK, salOK, nightOK].filter(Boolean).length;
-  return { score: Math.round(passed / 6 * 100), hardNG: (!visaOK || !jpOK) };
+  if (c.desiredSalary && (j.salaryMax || j.salaryMin)) { judge((j.salaryMax || j.salaryMin) >= c.desiredSalary); }
+  judge(!(j.night === "必須" && c.night === "不可"));
+  var denom = passed + failed;
+  return { score: denom ? Math.round(passed / denom * 100) : 0, hardNG: (!visaOK || !jpOK), determined: denom };
 }
 
 function notifyHighMatches_(cand) {
@@ -792,7 +826,7 @@ function notifyHighMatches_(cand) {
     var jobs = JSON.parse(res.getContentText()).map(function (r) { return r.data; })
       .filter(function (j) { return j && j.status === "募集中"; });
     var hits = jobs.map(function (j) { return { j: j, m: matchScore_(cand, j) }; })
-      .filter(function (x) { return !x.m.hardNG && x.m.score >= 80; })
+      .filter(function (x) { return !x.m.hardNG && x.m.score >= 80 && x.m.determined >= 4; }) // 未入力だらけの高スコアでは通知しない
       .sort(function (a, b) { return b.m.score - a.m.score; });
     if (!hits.length) return;
     var lines = hits.slice(0, 5).map(function (x) {
