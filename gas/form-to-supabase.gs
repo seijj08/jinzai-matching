@@ -15,7 +15,9 @@
  *  1. https://script.google.com で「新しいプロジェクト」を作成
  *     (既存フォームの編集権限があるGoogleアカウントで!)
  *  2. このファイルの中身を全部貼り付ける
- *  3. 下の CONFIG の SB_EMAIL / SB_PASSWORD をアプリのログイン情報に書き換える
+ *  3. 「プロジェクトの設定(歯車) → スクリプト プロパティ」に以下を登録する
+ *     SB_EMAIL / SB_PASSWORD (アプリのログイン情報)、CHATWORK_TOKEN (任意: GEMINI_API_KEY)
+ *     ※コードを貼り替えてもプロパティは消えないため、以後の更新が安全になります
  *  4. testSupabaseConnection() を実行 → ログに「接続OK」が出ることを確認
  *  5. setup() を実行(権限承認が出るので許可する)
  *  6. ログに表示される各言語版のURLを控える
@@ -28,20 +30,42 @@ var CONFIG = {
   // Supabase(マッチング管理アプリと同じ)
   SUPABASE_URL: "https://yfqzmmiughpenrvuaymm.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_MHOfAdgTIU8ITDkpSbPFeA_aJchLFOn",
-  // ★マッチング管理アプリのログイン情報に書き換えてください★
-  SB_EMAIL: "ここにアプリのログインメールアドレス",
-  SB_PASSWORD: "ここにアプリのログインパスワード",
-  // ★Chatwork通知(マッチング成立時)★
-  CHATWORK_TOKEN: "ここにChatworkのAPIトークン",
+  // ★認証情報はコードに書かず「プロジェクトの設定 → スクリプト プロパティ」に登録してください★
+  //   必要なプロパティ: SB_EMAIL / SB_PASSWORD / CHATWORK_TOKEN (任意: GEMINI_API_KEY)
+  //   (コード貼り替え時に認証情報が消える事故を防ぐため。下の値は使われません)
+  SB_EMAIL: "",
+  SB_PASSWORD: "",
+  CHATWORK_TOKEN: "",
   CHATWORK_ROOM_ID: "445043916",
   // ★週1回の募集中求人リマインダー(SP会議用)★
   SP_ROOM_ID: "",            // 送信先ルームID。空ならCHATWORK_ROOM_IDと同じルームに送る
   DIGEST_DAY: "MONDAY",      // 送信曜日: MONDAY / TUESDAY / WEDNESDAY / THURSDAY / FRIDAY
   DIGEST_HOUR: 8,            // 送信時間帯(8 = 午前8〜9時の間)
-  // ★求人票PDFのAI解析(Gemini)。aistudio.google.com でAPIキーを取得★
+  // ★求人票PDFのAI解析(Gemini)。使う場合はスクリプトプロパティ GEMINI_API_KEY に登録★
   // 注意: 必ず「課金設定済み(有料枠)」のプロジェクトのキーを使うこと(無料枠は学習利用され得るため)
-  GEMINI_API_KEY: "ここにGeminiのAPIキー"
+  GEMINI_API_KEY: ""
 };
+
+// ===== 認証情報(スクリプトプロパティ優先、CONFIGはフォールバック) =====
+function prop_(k) {
+  return (PropertiesService.getScriptProperties().getProperty(k) || "").trim();
+}
+function cred_(k) {
+  var v = prop_(k) || String(CONFIG[k] || "").trim();
+  if (!v || v.indexOf("ここに") === 0) {
+    throw new Error("認証情報 " + k + " が未設定です。Apps Scriptの「プロジェクトの設定 → スクリプト プロパティ」に " + k + " を追加してください。");
+  }
+  return v;
+}
+// 管理者(スクリプト所有者)へのエラー通知メール
+function notifyAdmin_(subject, body) {
+  try {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(),
+      "【在日人材求人マッチング】" + subject, body + "\n\n実行ログ: Apps Script の「実行数」で詳細を確認してください。");
+  } catch (e) { Logger.log("管理者メール送信失敗: " + e); }
+}
+// 文字列正規化(trim、null安全)
+function s_(v) { return String(v === null || v === undefined ? "" : v).trim(); }
 
 // =====================================================================
 // 翻訳データ(質問タイトル内の日本語キーワードで対応付け。並び順に依存しない)
@@ -340,7 +364,11 @@ function onFormSubmit(e) {
     notifyHighMatches_(cand); // マッチ率80%以上の求人があればChatworkに通知(失敗しても登録は成立)
   } catch (err) {
     Logger.log("❌ エラー: " + err + "\n" + (err.stack || ""));
-    throw err; // 失敗として記録させる(Apps Scriptのエラー通知メールが飛ぶ)
+    notifyAdmin_("フォーム連携エラー(人材が登録されていません)",
+      "フォーム: " + (e && e.source ? e.source.getTitle() : "不明") + "\n" +
+      "エラー: " + err + "\n\n" +
+      "回答はGoogleフォーム側に残っています。原因解消後に backfillSince20261015_preview() → _run() で再取込できます。");
+    throw err; // 失敗として記録させる
   }
 }
 
@@ -371,8 +399,8 @@ function detectKey_(title) {
   return null;
 }
 
-// アプリの人材データ形式に変換
-function buildCandidate_(a, formTitle) {
+// アプリの人材データ形式に変換(createdAtIso省略時は現在時刻)
+function buildCandidate_(a, formTitle, createdAtIso) {
   var memo = [];
   function addMemo(label, v) {
     if (v && String(v).trim()) memo.push(label + ": " + (Array.isArray(v) ? v.join("、") : v));
@@ -395,25 +423,25 @@ function buildCandidate_(a, formTitle) {
 
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-    name: String(a.name || "(氏名未入力)"),
-    kana: String(a.kana || ""),
-    nationality: mapNationality_(a.nationality),
+    name: s_(a.name) || "(氏名未入力)",
+    kana: s_(a.kana),
+    nationality: s_(mapNationality_(a.nationality)),
     birth: "",
     gender: mapGender_(a.gender),
     visa: mapVisa_(a.visa),
-    visaExpiry: String(a.visaExpiry || ""),
+    visaExpiry: s_(a.visaExpiry),
     jpLevel: mapJpLevel_(a.jp),
     quals: mapQuals_(a.quals),
     expYears: "",
-    desiredLoc: String(a.desiredLoc || ""),
+    desiredLoc: s_(a.desiredLoc),
     desiredSalary: parseSalary_(a.salary),
     night: mapNight_(a.night),
-    phone: String(a.phoneJP || a.phoneWA || ""),
+    phone: s_(a.phoneJP) || s_(a.phoneWA),
     email: "",
     status: "未マッチ",
     sourceJob: "",
     memo: memo.join("\n"),
-    createdAt: new Date().toISOString()
+    createdAt: createdAtIso || new Date().toISOString()
   };
 }
 
@@ -531,7 +559,7 @@ function getSbToken_() {
     method: "post",
     contentType: "application/json",
     headers: { apikey: CONFIG.SUPABASE_ANON_KEY },
-    payload: JSON.stringify({ email: CONFIG.SB_EMAIL, password: CONFIG.SB_PASSWORD }),
+    payload: JSON.stringify({ email: cred_("SB_EMAIL"), password: cred_("SB_PASSWORD") }),
     muteHttpExceptions: true
   });
   if (res.getResponseCode() !== 200) {
@@ -587,9 +615,14 @@ function jsonOut_(obj) {
 }
 
 function sendChatwork_(msg, roomId) {
+  var token = prop_("CHATWORK_TOKEN") || String(CONFIG.CHATWORK_TOKEN || "").trim();
+  if (!token || token.indexOf("ここに") === 0) {
+    Logger.log("⚠️ CHATWORK_TOKEN未設定のため通知をスキップしました(スクリプトプロパティに追加してください)");
+    return 0;
+  }
   var res = UrlFetchApp.fetch("https://api.chatwork.com/v2/rooms/" + (roomId || CONFIG.CHATWORK_ROOM_ID) + "/messages", {
     method: "post",
-    headers: { "X-ChatWorkToken": CONFIG.CHATWORK_TOKEN },
+    headers: { "X-ChatWorkToken": token },
     payload: { body: msg },
     muteHttpExceptions: true
   });
@@ -689,7 +722,8 @@ var JOB_PROMPT =
   "}";
 
 function parseJobWithAI_(body) {
-  if (!CONFIG.GEMINI_API_KEY || CONFIG.GEMINI_API_KEY.indexOf("ここに") === 0) {
+  var geminiKey = prop_("GEMINI_API_KEY") || String(CONFIG.GEMINI_API_KEY || "").trim();
+  if (!geminiKey || geminiKey.indexOf("ここに") === 0) {
     return { ok: false, error: "GEMINI_API_KEY未設定(AI解析はスキップされ、従来の抽出が使われます)" };
   }
   if (body.kind !== "job") return { ok: false, error: "求人票以外のAI解析は無効です" };
@@ -703,7 +737,7 @@ function parseJobWithAI_(body) {
   });
 
   var res = UrlFetchApp.fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + CONFIG.GEMINI_API_KEY, {
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiKey, {
       method: "post",
       contentType: "application/json",
       payload: JSON.stringify({
@@ -773,6 +807,85 @@ function notifyHighMatches_(cand) {
     sendChatwork_(msg);
     Logger.log("🎯 高マッチ通知を送信(" + hits.length + "件)");
   } catch (e) { Logger.log("高マッチ通知エラー(登録処理は成立): " + e); }
+}
+
+// =====================================================================
+// バックフィル: 2026/10/15以降のフォーム回答のうち、未登録分だけを再取込
+// 使い方: ① backfillSince20261015_preview() を実行 → ログで追加予定を確認
+//         ② 問題なければ backfillSince20261015_run() を実行
+// べき等: 既存人材と同名(前後空白・大小文字無視)の回答はスキップするため、
+//         何度実行しても重複登録されません。
+// =====================================================================
+var BACKFILL_SINCE = "2026-10-15T00:00:00+09:00";
+
+function backfillSince20261015_preview() { backfill_(false); }
+function backfillSince20261015_run() { backfill_(true); }
+
+function backfill_(doInsert) {
+  var since = new Date(BACKFILL_SINCE);
+  var token = getSbToken_(); // 認証確認を兼ねる
+
+  // 既存人材の氏名(正規化)一覧
+  var res = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + "/rest/v1/gm_cands?select=data", {
+    headers: { apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + token },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error("既存人材の取得失敗(" + res.getResponseCode() + "): " + res.getContentText());
+  var existing = {};
+  JSON.parse(res.getContentText()).forEach(function (r) {
+    var n = normName_(r.data && r.data.name);
+    if (n) existing[n] = true;
+  });
+
+  // 3言語フォームの回答を走査
+  var formIds = [CONFIG.FORM_ID_INDONESIA, prop_("FORM_MY"), prop_("FORM_VI")].filter(Boolean);
+  var added = 0, skipped = 0, failed = 0;
+  formIds.forEach(function (fid) {
+    var form;
+    try { form = FormApp.openById(fid); } catch (e) { Logger.log("⚠️ フォームを開けません: " + fid); return; }
+    form.getResponses().forEach(function (resp) {
+      if (resp.getTimestamp() < since) return;
+      var a = {};
+      resp.getItemResponses().forEach(function (ir) {
+        var k = detectKey_(ir.getItem().getTitle());
+        if (k) a[k] = ir.getResponse();
+      });
+      var cand = buildCandidate_(a, form.getTitle(), resp.getTimestamp().toISOString());
+      var key = normName_(cand.name);
+      if (!key || key === "(氏名未入力)" || existing[key]) {
+        skipped++;
+        Logger.log("スキップ(登録済み/氏名なし): " + cand.name + " ／ " + fmtDateJp_(resp.getTimestamp().toISOString()));
+        return;
+      }
+      existing[key] = true; // 同一実行内の重複防止
+      if (doInsert) {
+        try {
+          insertToSupabase_(cand);
+          added++;
+          Logger.log("✅ 追加: " + cand.name + "（" + (cand.nationality || "?") + " ／ 回答日 " + fmtDateJp_(cand.createdAt) + "）");
+        } catch (e) {
+          failed++;
+          Logger.log("❌ 追加失敗: " + cand.name + " → " + e);
+        }
+      } else {
+        added++;
+        Logger.log("追加予定: " + cand.name + "（" + (cand.nationality || "?") + " ／ 回答日 " + fmtDateJp_(cand.createdAt) + "）");
+      }
+    });
+  });
+  Logger.log("========================================");
+  if (doInsert) {
+    Logger.log("🎉 バックフィル完了: 追加 " + added + "件 ／ スキップ " + skipped + "件" + (failed ? " ／ 失敗 " + failed + "件(ログ参照)" : ""));
+    Logger.log("アプリの人材プールをリロードして件数を確認してください。");
+  } else {
+    Logger.log("📋 プレビュー(まだ登録していません): 追加予定 " + added + "件 ／ スキップ " + skipped + "件");
+    Logger.log("内容が正しければ backfillSince20261015_run() を実行してください。");
+  }
+  // ※バックフィルでは高マッチ通知(Chatwork)は送りません(大量通知防止)
+}
+
+function normName_(v) {
+  return String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 // Gemini接続テスト(APIキー設定後に実行推奨)
