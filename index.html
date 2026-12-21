@@ -692,7 +692,7 @@ function notifyHighMatch(c){
   if(!NOTIFY_URL)return;
   const hits=DB.jobs.filter(isOpenJob)
     .map(j=>({j,m:evalMatch(c,j)}))
-    .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=4) // 未入力だらけの高スコアでは通知しない
+    .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=5) // 未入力だらけの高スコアでは通知しない
     .sort((a,b)=>b.m.score-a.m.score);
   if(!hits.length)return;
   const lines=hits.slice(0,5).map(x=>`・${x.j.jobCode?x.j.jobCode+" ":""}${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}%`);

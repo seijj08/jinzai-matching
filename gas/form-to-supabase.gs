@@ -863,7 +863,7 @@ function notifyHighMatches_(cand) {
     var jobs = JSON.parse(res.getContentText()).map(function (r) { return r.data; })
       .filter(isOpenJob_);
     var hits = jobs.map(function (j) { return { j: j, m: matchScore_(cand, j) }; })
-      .filter(function (x) { return !x.m.hardNG && x.m.score >= 80 && x.m.determined >= 4; }) // 未入力だらけの高スコアでは通知しない
+      .filter(function (x) { return !x.m.hardNG && x.m.score >= 80 && x.m.determined >= 5; }) // 未入力だらけの高スコアでは通知しない
       .sort(function (a, b) { return b.m.score - a.m.score; });
     if (!hits.length) return;
     var lines = hits.slice(0, 5).map(function (x) {
