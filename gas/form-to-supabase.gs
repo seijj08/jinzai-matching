@@ -650,11 +650,11 @@ function weeklyJobDigest() {
   if (res.getResponseCode() !== 200) throw new Error("求人取得失敗(" + res.getResponseCode() + "): " + res.getContentText());
 
   var jobs = JSON.parse(res.getContentText()).map(function (r) { return r.data; })
-    .filter(function (j) { return j && j.status === "募集中"; });
+    .filter(isOpenJob_);
 
   var msg;
   if (!jobs.length) {
-    msg = "[info][title]📋 SP会議用: 募集中求人の確認リスト[/title]現在「募集中」の求人はありません。[/info]";
+    msg = "[info][title]📋 SP会議用: 募集中求人の確認リスト[/title]現在「急募」「募集中」の求人はありません。[/info]";
   } else {
     // 未確認が長い順に並べる
     jobs.sort(function (a, b) { return jobDays_(b) - jobDays_(a); });
@@ -662,22 +662,25 @@ function weeklyJobDigest() {
       var days = jobDays_(j);
       var mark = days >= 14 ? "🔴" : (days >= 7 ? "⚠" : "・");
       var checked = j.lastChecked ? fmtDateJp_(j.lastChecked) : "未確認";
-      return mark + " " + j.title + "（" + j.company + (j.location ? " / " + j.location : "") + "）最終確認: " + checked;
+      return mark + " " + (j.status === "急募" ? "【急募】" : "") + (j.jobCode ? j.jobCode + " " : "") + j.title + "（" + j.company + (j.location ? " / " + j.location : "") + "）最終確認: " + checked;
     });
     msg = "[info][title]📋 SP会議用: 募集中求人の確認リスト[/title]" +
-      "現在「募集中」の求人は " + jobs.length + " 件です。\n" +
+      "現在「急募」「募集中」の求人は " + jobs.length + " 件です。\n" +
       "（🔴=14日以上未確認 / ⚠=7日以上未確認）\n\n" +
       lines.join("\n") + "\n\n" +
-      "各求人がまだ募集中か確認し、アプリの求人プールで「✓ 確認済にする」を押してください。\n" +
-      "充足・終了した求人は「編集」から状態を変更してください。\n" +
+      "各求人がまだ募集中か確認し、アプリの求人プールで「✓ 確認済」を押してください。\n" +
+      "募集が終わった求人は「編集」からステータスを「停止・クローズ」に変更してください。\n" +
       "https://seijj08.github.io/jinzai-matching/[/info]";
   }
   var code = sendChatwork_(msg, CONFIG.SP_ROOM_ID || CONFIG.CHATWORK_ROOM_ID);
   Logger.log(code === 200 ? "✅ リマインダー送信OK(" + jobs.length + "件)" : "❌ 送信失敗(" + code + ")");
 }
 
+// アプリのisOpenJobと同一: 急募・募集中を「募集中の求人」として扱う
+function isOpenJob_(j) { return !!j && (j.status === "急募" || j.status === "募集中"); }
+
 function jobDays_(j) {
-  var base = j.lastChecked || j.createdAt;
+  var base = j.lastChecked || j.updatedOn || j.createdAt;
   return base ? Math.floor((Date.now() - new Date(base).getTime()) / 864e5) : 9999;
 }
 function fmtDateJp_(iso) {
@@ -710,7 +713,7 @@ var JOB_PROMPT =
   "{\n" +
   '  "title": "求人名(なければ 職種+施設名 で簡潔に作る)",\n' +
   '  "company": "企業・施設名",\n' +
-  '  "jobType": "次のいずれか: 介護職員（施設） / 訪問介護 / デイサービス / 看護助手 / ビルクリーニング / 工業製品製造業 / 建設 / 造船・舶用工業 / 自動車整備 / 航空 / 宿泊 / 自動車運送業（ドライバー） / 鉄道 / 農業 / 漁業 / 飲食料品製造業 / 外食業 / 林業 / 木材産業 / その他",\n' +
+  '  "jobType": "次のいずれか: 介護 / 介護（介護福祉士） / 訪問介護 / デイサービス / 看護助手 / 飲食料品製造 / 工業製品製造 / 自動車整備 / 技人国・通訳・事務 / ビルクリーニング / 建設 / 造船・舶用工業 / 航空 / 宿泊 / 自動車運送業（ドライバー） / 鉄道 / 農業 / 漁業 / 外食業 / 林業 / 木材産業 / その他",\n' +
   '  "location": "勤務地(市区町村まで)",\n' +
   '  "salaryMin": 月給下限を万円の数値で(例: 230,000円→23),\n' +
   '  "salaryMax": 月給上限を万円の数値で,\n' +
@@ -718,7 +721,13 @@ var JOB_PROMPT =
   '  "visas": ["受入可能な在留資格。次のリストにあるものだけ: 特定技能1号, 特定技能2号, 介護, 技能実習, 特定活動, 永住者, 定住者, 日本人の配偶者等, 永住者の配偶者等, 家族滞在, 留学, 技術・人文知識・国際業務, 特定活動(EPA), その他"],\n' +
   '  "jpLevel": "必要な日本語レベル。N1〜N5 のいずれか。不問なら null",\n' +
   '  "night": "夜勤。次のいずれか: なし / あり（応相談） / 必須",\n' +
-  '  "headcount": 募集人数の数値\n' +
+  '  "headcount": 募集人数の数値,\n' +
+  '  "target": "対象国籍・性別(記載がなければ null)",\n' +
+  '  "requirement": "応募条件(日本語・資格・経験)の要約",\n' +
+  '  "salaryNote": "給与・賞与の要約",\n' +
+  '  "housing": "住居・寮・手当の要約",\n' +
+  '  "workHours": "勤務時間・休日・残業の要約",\n' +
+  '  "appeal": "アピールポイントの要約"\n' +
   "}";
 
 function parseJobWithAI_(body) {
@@ -772,12 +781,13 @@ var AREA_MAP_ = {
   tokai: ["愛知", "岐阜", "三重", "静岡"], "東海": ["愛知", "岐阜", "三重", "静岡"],
   kyushu: ["福岡", "佐賀", "長崎", "熊本", "大分", "宮崎", "鹿児島"], "九州": ["福岡", "佐賀", "長崎", "熊本", "大分", "宮崎", "鹿児島"],
   tohoku: ["青森", "岩手", "宮城", "秋田", "山形", "福島"], "東北": ["青森", "岩手", "宮城", "秋田", "山形", "福島"],
-  shikoku: ["徳島", "香川", "愛媛", "高知"], "四国": ["徳島", "香川", "愛媛", "高知"],
+  shikoku: ["徳島", "香川", "愛媛", "高知"], "四国": ["徳島", "香川", "愛媛", "高知"], "首都圏": ["東京", "神奈川", "埼玉", "千葉"], "一都三県": ["東京", "神奈川", "埼玉", "千葉"],
   chugoku: ["鳥取", "島根", "岡山", "広島", "山口"], "中国地方": ["鳥取", "島根", "岡山", "広島", "山口"]
 };
 function locTokens_(s) {
   var out = {};
-  String(s || "").split(/[、,，\/・\s\n]+/).filter(Boolean).forEach(function (raw) {
+  String(s || "").replace(/※.*$/gm, "").replace(/東京都/g, "東京").split(/[、,，\/／・（）()：:\s\n]+/).filter(Boolean).forEach(function (raw) {
+    if (/求人票|\.pdf|国内工場|全国転勤|^等$/i.test(raw)) return;
     var lower = raw.toLowerCase();
     if (AREA_MAP_[lower]) { AREA_MAP_[lower].forEach(function (p) { out[p] = 1; }); return; }
     if (/^[a-z-]+$/.test(lower)) {
@@ -786,7 +796,7 @@ function locTokens_(s) {
       else if (PREF_ROMAJI_[base]) out[PREF_ROMAJI_[base]] = 1;
       return;
     }
-    var t = raw.replace(/(都|府|県)$/, "");
+    var t = raw === "京都" ? raw : raw.replace(/(都|府|県)$/, "");
     if (t) out[t] = 1;
   });
   return Object.keys(out);
@@ -807,10 +817,10 @@ function matchScore_(c, j) {
   judge(req.every(function (q) { return hasQual_(c.quals || [], q); }));
   if (j.location && c.desiredLoc) {
     var ct = locTokens_(c.desiredLoc), jt = locTokens_(j.location);
-    judge(ct.length && jt.length && ct.some(function (a) { return jt.some(function (b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }); }));
+    if (ct.length && jt.length) judge(ct.some(function (a) { return jt.some(function (b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }); }));
   }
   if (c.desiredSalary && (j.salaryMax || j.salaryMin)) { judge((j.salaryMax || j.salaryMin) >= c.desiredSalary); }
-  judge(!(j.night === "必須" && c.night === "不可"));
+  if (j.night !== "") judge(!(j.night === "必須" && c.night === "不可"));
   var denom = passed + failed;
   return { score: denom ? Math.round(passed / denom * 100) : 0, hardNG: (!visaOK || !jpOK), determined: denom };
 }
@@ -824,13 +834,13 @@ function notifyHighMatches_(cand) {
     });
     if (res.getResponseCode() !== 200) { Logger.log("高マッチ通知: 求人取得失敗(" + res.getResponseCode() + ")"); return; }
     var jobs = JSON.parse(res.getContentText()).map(function (r) { return r.data; })
-      .filter(function (j) { return j && j.status === "募集中"; });
+      .filter(isOpenJob_);
     var hits = jobs.map(function (j) { return { j: j, m: matchScore_(cand, j) }; })
       .filter(function (x) { return !x.m.hardNG && x.m.score >= 80 && x.m.determined >= 4; }) // 未入力だらけの高スコアでは通知しない
       .sort(function (a, b) { return b.m.score - a.m.score; });
     if (!hits.length) return;
     var lines = hits.slice(0, 5).map(function (x) {
-      return "・" + x.j.title + "（" + x.j.company + (x.j.location ? " / " + x.j.location : "") + "）" + x.m.score + "%";
+      return "・" + (x.j.jobCode ? x.j.jobCode + " " : "") + x.j.title + "（" + x.j.company + (x.j.location ? " / " + x.j.location : "") + "）" + x.m.score + "%";
     });
     var msg = "[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]" +
       "人材: " + cand.name + (cand.nationality ? "（" + cand.nationality + "）" : "") +

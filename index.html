@@ -25,6 +25,7 @@ nav{background:#fff;border-bottom:1px solid var(--line);padding:0 20px;display:f
 nav button{border:none;background:none;padding:12px 18px;font-size:14px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent;font-weight:600}
 nav button.active{color:var(--navy);border-bottom-color:var(--teal)}
 main{padding:20px;max-width:1280px;margin:0 auto}
+main.wide{max-width:1680px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
 .card h2{font-size:15px;margin-bottom:12px;color:var(--navy)}
 .grid{display:grid;gap:12px}
@@ -84,6 +85,20 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 #loginBox p{font-size:12px;color:var(--muted);margin-bottom:18px}
 #loginBox input{width:100%;margin-bottom:12px}
 #loginErr{color:var(--ng);font-size:12px;margin-bottom:10px;min-height:16px}
+#jobTable{table-layout:fixed;min-width:1180px;font-size:12px}
+#jobTable th{white-space:normal;line-height:1.35}
+#jobTable th,#jobTable td{padding:8px;overflow-wrap:anywhere}
+#jobTable .clamp{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+#jobTable .btn{white-space:nowrap;width:100%;padding:5px 4px}
+.jobdetail{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px 18px;padding:6px 4px 12px}
+.jobdetail dt{font-size:11px;font-weight:700;color:var(--muted)}
+.jobdetail dd{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sumchips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.sumchip{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:12px;color:var(--muted);font-family:inherit;text-align:left}
+.sumchip b{font-size:18px;color:var(--navy);margin-right:2px}
+.sumchip.on{border-color:var(--teal);background:#f0fdfa}
+.fsec{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--navy);border-bottom:1px solid var(--line);padding-bottom:4px;margin-top:6px}
+.b-urgent{background:#dc2626;color:#fff}
 @media(max-width:700px){nav button{padding:10px 10px;font-size:12px}main{padding:12px}}
 </style>
 </head>
@@ -152,16 +167,27 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 
 <!-- 求人プール -->
 <section id="view-job" style="display:none">
+  <div class="sumchips" id="jobSummary"></div>
   <div class="toolbar">
     <div class="filters">
-      <input type="text" id="jSearch" placeholder="求人名・企業名で検索" oninput="renderJobs()">
-      <select id="jFilterStatus" onchange="renderJobs()"><option value="">全ステータス</option><option>募集中</option><option>充足</option><option>終了</option></select>
+      <input type="text" id="jSearch" placeholder="求人ID・企業名・勤務地・条件で検索" style="min-width:240px" oninput="renderJobs()">
+      <select id="jFilterStatus" aria-label="ステータスで絞り込み" onchange="renderJobs()"></select>
+      <select id="jFilterCategory" aria-label="区分で絞り込み" onchange="renderJobs()"><option value="">全区分</option><option>エンド</option><option>パートナー</option></select>
+      <select id="jFilterType" aria-label="分野で絞り込み" onchange="renderJobs()"></select>
+      <select id="jFilterVisa" aria-label="在留資格で絞り込み" onchange="renderJobs()"></select>
+      <select id="jFilterSales" aria-label="営業担当で絞り込み" onchange="renderJobs()"></select>
     </div>
-    <button class="btn" onclick="openJobModal()">＋ 求人を登録</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn gray" onclick="exportJobsCSV()">📄 CSV出力（シート形式）</button>
+      <button class="btn gray" onclick="openSheetModal()">📊 シートから取込</button>
+      <button class="btn" onclick="openJobModal()">＋ 求人を登録</button>
+    </div>
   </div>
   <div class="card" style="padding:0;overflow-x:auto">
-    <table><thead><tr>
-      <th>求人名</th><th>企業・施設</th><th>職種</th><th>勤務地</th><th>月給</th><th>必要資格</th><th>受入在留資格</th><th>日本語</th><th>夜勤</th><th>最終確認</th><th>状態</th><th>操作</th>
+    <table id="jobTable"><colgroup>
+      <col style="width:6%"><col style="width:6%"><col style="width:13%"><col style="width:10%"><col style="width:7%"><col style="width:12%"><col style="width:13%"><col style="width:6%"><col style="width:13%"><col style="width:7%"><col style="width:8%"><col style="width:7%">
+    </colgroup><thead><tr>
+      <th>求人ID<br>区分</th><th>ステータス</th><th>企業・法人名<br>分野・職種 / 在留資格</th><th>勤務地<br>対象エリア</th><th>対象国籍・性別</th><th>応募条件<br>（日本語・資格・経験）</th><th>給与・賞与目安<br>住居・寮・手当</th><th>募集人数<br>候補 / 内定</th><th>最新進捗・<br>ネクストアクション</th><th>営業担当<br>CS主担当</th><th>最終更新日<br>募集確認</th><th>操作</th>
     </tr></thead><tbody id="jobBody"></tbody></table>
   </div>
 </section>
@@ -239,30 +265,60 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       </div>
     </div>
     <div class="fgrid">
-      <div class="fitem"><label>求人名 *</label><input type="text" id="j_title" style="width:100%"></div>
-      <div class="fitem"><label>企業・施設名 *</label><input type="text" id="j_company" style="width:100%"></div>
-      <div class="fitem"><label>職種・分野</label><select id="j_type" style="width:100%">
-        <option>介護職員（施設）</option><option>訪問介護</option><option>デイサービス</option><option>看護助手</option>
-        <option>ビルクリーニング</option><option>工業製品製造業</option><option>建設</option><option>造船・舶用工業</option>
-        <option>自動車整備</option><option>航空</option><option>宿泊</option><option>自動車運送業（ドライバー）</option>
-        <option>鉄道</option><option>農業</option><option>漁業</option><option>飲食料品製造業</option><option>外食業</option>
-        <option>林業</option><option>木材産業</option><option>その他</option>
-      </select></div>
-      <div class="fitem"><label>勤務地</label><input type="text" id="j_loc" placeholder="例: 大阪市住吉区" style="width:100%"></div>
-      <div class="fitem"><label>月給 下限（万円）</label><input type="number" id="j_salMin" min="0" style="width:100%"></div>
-      <div class="fitem"><label>月給 上限（万円）</label><input type="number" id="j_salMax" min="0" style="width:100%"></div>
+      <div class="fsec">基本情報</div>
+      <div class="fitem"><label for="j_code">求人ID（管理表の番号。例: CS-024）</label><input type="text" id="j_code" style="width:100%"></div>
+      <div class="fitem"><label for="j_category">区分</label><select id="j_category" style="width:100%"><option value=""></option><option>エンド</option><option>パートナー</option></select></div>
+      <div class="fitem"><label for="j_status">ステータス</label><select id="j_status" style="width:100%"></select></div>
+      <div class="fitem"><label for="j_company">企業・法人名 *</label><input type="text" id="j_company" style="width:100%"></div>
+      <div class="fitem"><label for="j_type">分野・職種</label><select id="j_type" style="width:100%"></select></div>
+      <div class="fitem"><label for="j_title">求人名（空欄なら分野・職種を使用）</label><input type="text" id="j_title" style="width:100%"></div>
+      <div class="fitem"><label for="j_area">対象エリア</label><select id="j_area" style="width:100%"><option value=""></option><option>在日</option><option>在日・海外</option><option>海外</option></select></div>
+      <div class="fitem"><label for="j_loc">勤務地</label><input type="text" id="j_loc" placeholder="例: 大阪市住吉区" style="width:100%"></div>
+      <div class="fitem"><label for="j_target">対象国籍・性別</label><input type="text" id="j_target" placeholder="例: ID・MM・VN / 男女不問" style="width:100%"></div>
+      <div class="fitem"><label for="j_head">募集人数（目安）</label><input type="number" id="j_head" min="1" value="1" style="width:100%"></div>
+      <div class="fitem wide"><label>在留資格（未選択＝制限なし）</label><div class="checks" id="j_visas"></div></div>
+      <div class="fsec">条件・待遇</div>
+      <div class="fitem wide"><label for="j_requirement">応募条件（日本語・資格・経験）</label><textarea id="j_requirement"></textarea></div>
+      <div class="fitem wide"><label for="j_salaryNote">給与・賞与目安</label><textarea id="j_salaryNote"></textarea></div>
+      <div class="fitem wide"><label for="j_housing">住居・寮・手当</label><textarea id="j_housing"></textarea></div>
+      <div class="fitem wide"><label for="j_workHours">勤務時間・休日・残業</label><textarea id="j_workHours"></textarea></div>
+      <div class="fsec">マッチング判定に使う条件（上の文章とは別に、数値・選択で入力）</div>
+      <div class="fitem"><label for="j_salMin">月給 下限（万円）</label><input type="number" id="j_salMin" min="0" step="0.01" style="width:100%"></div>
+      <div class="fitem"><label for="j_salMax">月給 上限（万円）</label><input type="number" id="j_salMax" min="0" step="0.01" style="width:100%"></div>
+      <div class="fitem"><label for="j_jp">必要日本語レベル（以上）</label><select id="j_jp" style="width:100%"><option value="">不問</option><option>N1</option><option>N2</option><option>N3</option><option>N4</option><option>N5</option></select></div>
+      <div class="fitem"><label for="j_night">夜勤</label><select id="j_night" style="width:100%"><option value="">未確認</option><option>なし</option><option>あり（応相談）</option><option>必須</option></select></div>
       <div class="fitem wide"><label>必要資格（すべて満たす必要あり／なしなら未選択）</label><div class="checks" id="j_quals"></div></div>
-      <div class="fitem wide"><label>受入可能な在留資格（未選択＝制限なし）</label><div class="checks" id="j_visas"></div></div>
-      <div class="fitem"><label>必要日本語レベル（以上）</label><select id="j_jp" style="width:100%"><option value="">不問</option><option>N1</option><option>N2</option><option>N3</option><option>N4</option><option>N5</option></select></div>
-      <div class="fitem"><label>夜勤</label><select id="j_night" style="width:100%"><option>なし</option><option>あり（応相談）</option><option>必須</option></select></div>
-      <div class="fitem"><label>募集人数</label><input type="number" id="j_head" min="1" value="1" style="width:100%"></div>
-      <div class="fitem"><label>状態</label><select id="j_status" style="width:100%"><option>募集中</option><option>充足</option><option>終了</option></select></div>
-      <div class="fitem wide"><label>求人元データURL（Dropbox等）</label><input type="url" id="j_url" placeholder="https://www.dropbox.com/..." style="width:100%"></div>
-      <div class="fitem wide"><label>メモ</label><textarea id="j_memo"></textarea></div>
+      <div class="fsec">担当・進捗</div>
+      <div class="fitem"><label for="j_sales">営業担当</label><input type="text" id="j_sales" style="width:100%"></div>
+      <div class="fitem"><label for="j_cs">CS主担当</label><input type="text" id="j_cs" style="width:100%"></div>
+      <div class="fitem"><label for="j_candCount">候補者数</label><input type="number" id="j_candCount" min="0" style="width:100%"></div>
+      <div class="fitem"><label for="j_offerCount">内定者数</label><input type="number" id="j_offerCount" min="0" style="width:100%"></div>
+      <div class="fitem wide"><label for="j_progress">最新進捗・ネクストアクション</label><textarea id="j_progress"></textarea></div>
+      <div class="fitem wide"><label for="j_sns">SNS集客・展開状況</label><textarea id="j_sns"></textarea></div>
+      <div class="fitem wide"><label for="j_appeal">アピールポイント（アンケート等）</label><textarea id="j_appeal"></textarea></div>
+      <div class="fitem wide"><label for="j_source">参照ソース・求人票</label><input type="text" id="j_source" style="width:100%"></div>
+      <div class="fitem wide"><label for="j_url">求人元データURL（Dropbox等）</label><input type="url" id="j_url" placeholder="https://www.dropbox.com/..." style="width:100%"></div>
+      <div class="fitem wide"><label for="j_memo">メモ</label><textarea id="j_memo"></textarea></div>
     </div>
     <div class="actions">
       <button class="btn gray" onclick="closeModal('jobModal')">キャンセル</button>
       <button class="btn" onclick="saveJob()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- シート取込モーダル -->
+<div class="modal-bg" id="sheetModal">
+  <div class="modal">
+    <h3>管理表「求人一覧」シートから取り込む</h3>
+    <p class="small" style="margin-bottom:10px;line-height:1.7">スプレッドシートの「求人一覧」タブを開き、<b>1行目の見出しを含めて</b>全体を選択（Ctrl+A）→コピー（Ctrl+C）し、下の欄に貼り付けてください。CSVファイルでも取り込めます。<br>求人IDが同じ求人はシートの内容で上書きし、新しい求人IDは追加します。シートにない求人は変更・削除しません。</p>
+    <textarea id="sheetText" aria-label="シートの内容" style="min-height:120px;font-size:12px" placeholder="ここに貼り付け"></textarea>
+    <div style="margin:10px 0"><label for="sheetFile" style="display:inline">CSVファイル: </label><input type="file" id="sheetFile" accept=".csv,.tsv,.txt" onchange="readSheetFile(this)"></div>
+    <div id="sheetPreview" style="font-size:13px;line-height:1.7"></div>
+    <div class="actions">
+      <button class="btn gray" onclick="closeModal('sheetModal')">閉じる</button>
+      <button class="btn gray" onclick="previewSheet()">内容を確認</button>
+      <button class="btn" id="sheetRunBtn" onclick="runSheetImport()" disabled style="opacity:.5">取り込む</button>
     </div>
   </div>
 </div>
@@ -284,6 +340,15 @@ try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);}catch(e){}
 const VISAS=["特定技能1号","特定技能2号","介護","技能実習","特定活動","永住者","定住者","日本人の配偶者等","永住者の配偶者等","家族滞在","留学","技術・人文知識・国際業務","特定活動(EPA)","その他"];
 const QUALS=["介護福祉士","実務者研修","初任者研修","認知症介護基礎研修","介護技能評価試験合格","介護日本語評価試験合格","介護技能実習評価試験","飲食料品製造業","工業製品製造業","外食業","専門級(介護)","専門級(食品製造)","専門級(プラスチック成形)","専門級(溶接)","食品製造技能実習評価試験","機械加工技能実習評価試験","溶接技能実習評価試験","建設技能実習評価試験","普通自動車免許","看護師(母国)","その他資格"];
 const NATIONS=["ベトナム","フィリピン","インドネシア","ミャンマー","ネパール","中国","韓国","タイ","カンボジア","スリランカ","モンゴル","ブラジル","ペルー","バングラデシュ","インド"];
+// 管理表「求人一覧」のステータス。急募・募集中を「募集中の求人」として扱う
+const JOB_STATUSES=["急募","募集中","選考中","要確認","停止・クローズ"];
+const JOB_STATUS_BADGE={"急募":"b-urgent","募集中":"b-green","選考中":"b-blue","要確認":"b-amber"};
+function isOpenJob(j){return j.status==="急募"||j.status==="募集中";}
+const JOB_TYPES=["介護","介護（介護福祉士）","飲食料品製造","工業製品製造","自動車整備","技人国・通訳・事務","介護職員（施設）","訪問介護","デイサービス","看護助手","ビルクリーニング","建設","造船・舶用工業","航空","宿泊","自動車運送業（ドライバー）","鉄道","農業","漁業","外食業","林業","木材産業","その他"];
+const JOB_TYPE_ALIAS={"飲食料品製造業":"飲食料品製造","工業製品製造業":"工業製品製造"};
+function normJobType(t){return JOB_TYPE_ALIAS[t]||t;}
+const VISA_LABEL={"介護":"介護ビザ","技術・人文知識・国際業務":"技人国"};
+function jobLabel(j){return `${j.title||j.jobType||"求人"}（${j.company}）`;}
 const JPLV={"N1":5,"N2":4,"N3":3,"N4":2,"JFT-Basic":2,"N5":1,"":0};
 
 // ===== データ（Supabase同期） =====
@@ -292,7 +357,7 @@ async function loadAll(){
   const [c,j]=await Promise.all([sb.from("gm_cands").select("data"),sb.from("gm_jobs").select("data")]);
   if(c.error||j.error){toast("データ取得エラー: "+(c.error||j.error).message);return;}
   DB.cands=c.data.map(r=>r.data);
-  DB.jobs=j.data.map(r=>r.data);
+  DB.jobs=j.data.map(r=>({...r.data,jobType:normJobType(r.data.jobType)}));
 }
 async function upsertRow(table,obj){
   const {error}=await sb.from(table).upsert({id:obj.id,data:obj,updated_at:new Date().toISOString()});
@@ -357,6 +422,8 @@ async function init(){
   fv.innerHTML='<option value=""></option>'+VISAS.map(v=>`<option>${v}</option>`).join("");
   document.getElementById("natList").innerHTML=NATIONS.map(n=>`<option value="${n}">`).join("");
   document.getElementById("f_quals").innerHTML=QUALS.map(q=>`<label><input type="checkbox" value="${q}">${q}</label>`).join("");
+  document.getElementById("j_status").innerHTML=JOB_STATUSES.map(s=>`<option>${s}</option>`).join("");
+  document.getElementById("j_type").innerHTML=JOB_TYPES.map(s=>`<option>${s}</option>`).join("");
   document.getElementById("j_quals").innerHTML=QUALS.map(q=>`<label><input type="checkbox" value="${q}">${q}</label>`).join("");
   document.getElementById("j_visas").innerHTML=VISAS.map(v=>`<label><input type="checkbox" value="${v}">${v}</label>`).join("");
   document.getElementById("cFilterVisa").innerHTML='<option value="">全在留資格</option>'+VISAS.map(v=>`<option>${v}</option>`).join("");
@@ -384,23 +451,27 @@ function showTab(t){
     document.getElementById("view-"+x).style.display=x===t?"":"none";
     document.getElementById("tab-"+x).classList.toggle("active",x===t);
   });
+  document.querySelector("main").classList.toggle("wide",t==="job");
 }
 
 // ===== マッチング判定（コア） =====
 // 勤務地の正規化: ローマ字/英語の都道府県・エリア名 → 日本語
 const PREF_ROMAJI={hokkaido:"北海道",aomori:"青森",iwate:"岩手",miyagi:"宮城",akita:"秋田",yamagata:"山形",fukushima:"福島",ibaraki:"茨城",tochigi:"栃木",gunma:"群馬",saitama:"埼玉",chiba:"千葉",tokyo:"東京",kanagawa:"神奈川",niigata:"新潟",toyama:"富山",ishikawa:"石川",fukui:"福井",yamanashi:"山梨",nagano:"長野",gifu:"岐阜",shizuoka:"静岡",aichi:"愛知",mie:"三重",shiga:"滋賀",kyoto:"京都",osaka:"大阪",hyogo:"兵庫",nara:"奈良",wakayama:"和歌山",tottori:"鳥取",shimane:"島根",okayama:"岡山",hiroshima:"広島",yamaguchi:"山口",tokushima:"徳島",kagawa:"香川",ehime:"愛媛",kochi:"高知",fukuoka:"福岡",saga:"佐賀",nagasaki:"長崎",kumamoto:"熊本",oita:"大分",miyazaki:"宮崎",kagoshima:"鹿児島",okinawa:"沖縄"};
 const AREA_KANTO=["東京","神奈川","埼玉","千葉","茨城","栃木","群馬"];
+const AREA_SHUTOKEN=["東京","神奈川","埼玉","千葉"];
 const AREA_KANSAI=["大阪","兵庫","京都","滋賀","奈良","和歌山"];
 const AREA_TOKAI=["愛知","岐阜","三重","静岡"];
 const AREA_KYUSHU=["福岡","佐賀","長崎","熊本","大分","宮崎","鹿児島"];
 const AREA_TOHOKU=["青森","岩手","宮城","秋田","山形","福島"];
 const AREA_SHIKOKU=["徳島","香川","愛媛","高知"];
 const AREA_CHUGOKU=["鳥取","島根","岡山","広島","山口"];
-const AREA_MAP={kanto:AREA_KANTO,"関東":AREA_KANTO,kansai:AREA_KANSAI,kinki:AREA_KANSAI,"関西":AREA_KANSAI,"近畿":AREA_KANSAI,tokai:AREA_TOKAI,"東海":AREA_TOKAI,kyushu:AREA_KYUSHU,"九州":AREA_KYUSHU,tohoku:AREA_TOHOKU,"東北":AREA_TOHOKU,shikoku:AREA_SHIKOKU,"四国":AREA_SHIKOKU,chugoku:AREA_CHUGOKU,"中国地方":AREA_CHUGOKU};
-// 勤務地文字列 → 正規化トークン一覧(区切り: 、,/・ 空白 改行。末尾の都/府/県を除去)
+const AREA_MAP={kanto:AREA_KANTO,"関東":AREA_KANTO,kansai:AREA_KANSAI,kinki:AREA_KANSAI,"関西":AREA_KANSAI,"近畿":AREA_KANSAI,tokai:AREA_TOKAI,"東海":AREA_TOKAI,kyushu:AREA_KYUSHU,"九州":AREA_KYUSHU,tohoku:AREA_TOHOKU,"東北":AREA_TOHOKU,shikoku:AREA_SHIKOKU,"四国":AREA_SHIKOKU,chugoku:AREA_CHUGOKU,"中国地方":AREA_CHUGOKU,"首都圏":AREA_SHUTOKEN,"一都三県":AREA_SHUTOKEN};
+// 勤務地文字列 → 正規化トークン一覧(区切り: 、,/・（） 空白 改行。末尾の都/府/県を除去)
+// 「東京都中央区」が「京都」に部分一致しないよう、東京都は先に東京へ置き換える
 function locTokens(s){
   const out=new Set();
-  String(s||"").split(/[、,，\/・\s\n]+/).filter(Boolean).forEach(raw=>{
+  String(s||"").replace(/※.*$/gm,"").replace(/東京都/g,"東京").split(/[、,，\/／・（）()：:\s\n]+/).filter(Boolean).forEach(raw=>{
+    if(/求人票|\.pdf|国内工場|全国転勤|^等$/i.test(raw))return; // 地名でない語は判定材料にしない
     const lower=raw.toLowerCase();
     // エリア名(関東/Kansai等) → 都道府県に展開
     if(AREA_MAP[lower]){AREA_MAP[lower].forEach(p=>out.add(p));return;}
@@ -411,7 +482,7 @@ function locTokens(s){
       else if(PREF_ROMAJI[base])out.add(PREF_ROMAJI[base]);
       return; // 辞書にないローマ字(地名の市区等)は判定材料にしない
     }
-    const t=raw.replace(/(都|府|県)$/,"");
+    const t=raw==="京都"?raw:raw.replace(/(都|府|県)$/,"");
     if(t)out.add(t);
   });
   return [...out];
@@ -441,8 +512,10 @@ function evalMatch(c,j){
   let locState="na",locD="どちらか未入力のため判定対象外";
   if(j.location&&c.desiredLoc){
     const ct=locTokens(c.desiredLoc),jt=locTokens(j.location);
-    locState=(ct.length&&jt.length&&ct.some(a=>jt.some(b=>a.includes(b)||b.includes(a))))?"ok":"ng";
-    locD=`希望: ${c.desiredLoc} ／ 勤務地: ${j.location}`;
+    if(ct.length&&jt.length){
+      locState=ct.some(a=>jt.some(b=>a.includes(b)||b.includes(a)))?"ok":"ng";
+      locD=`希望: ${c.desiredLoc} ／ 勤務地: ${j.location}`;
+    }else locD="地名を読み取れないため判定対象外";
   }
   checks.push({k:"勤務地",state:locState,hard:false,d:locD});
   let salState="na",salD="どちらか未入力のため判定対象外";
@@ -452,7 +525,7 @@ function evalMatch(c,j){
   }
   checks.push({k:"給与",state:salState,hard:false,d:salD});
   const nightOK=!(j.night==="必須"&&c.night==="不可");
-  checks.push({k:"夜勤",state:nightOK?"ok":"ng",hard:false,d:`求人: ${j.night||"なし"} ／ 本人: ${c.night||"応相談"}`});
+  checks.push({k:"夜勤",state:j.night===""?"na":(nightOK?"ok":"ng"),hard:false,d:`求人: ${j.night===""?"未確認":(j.night||"なし")} ／ 本人: ${c.night||"応相談"}`});
   const passed=checks.filter(x=>x.state==="ok").length;
   const failed=checks.filter(x=>x.state==="ng").length;
   const unknown=checks.filter(x=>x.state==="na").length;
@@ -463,11 +536,11 @@ function evalMatch(c,j){
 
 // ===== ダッシュボード =====
 function renderDash(){
-  const open=DB.jobs.filter(j=>j.status==="募集中");
+  const open=DB.jobs.filter(isOpenJob);
   const unmatched=DB.cands.filter(c=>["未マッチ","辞退","不採用"].includes(c.status));
   const stats=[
     ["登録人材",DB.cands.length,"名"],["未マッチ・再探索対象",unmatched.length,"名"],
-    ["求人",DB.jobs.length,"件"],["募集中求人",open.length,"件"]
+    ["求人",DB.jobs.length,"件"],["急募・募集中の求人",open.length,"件"]
   ];
   document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
   const now=new Date(),alerts=[];
@@ -478,8 +551,8 @@ function renderDash(){
       else if(days<=90)alerts.push(`<div class="alert">⏰ <b>${esc(c.name)}</b> の在留期限まで残り${days}日（${c.visaExpiry}）</div>`);
     }
   });
-  const needCheck=DB.jobs.filter(j=>j.status==="募集中"&&jobCheckDays(j)>=7);
-  if(needCheck.length)alerts.push(`<div class="alert">📋 募集状況の確認が1週間以上されていない求人が <b>${needCheck.length}件</b> あります（求人プールの「最終確認」列から確認し「✓ 確認済にする」を押してください）</div>`);
+  const needCheck=DB.jobs.filter(j=>isOpenJob(j)&&jobCheckDays(j)>=7);
+  if(needCheck.length)alerts.push(`<div class="alert">📋 募集状況の確認が1週間以上されていない求人が <b>${needCheck.length}件</b> あります（求人プールの「募集確認」欄を見て、確認できたら「✓ 確認済」を押してください）</div>`);
   document.getElementById("dashAlerts").innerHTML=alerts.join("")||'<div class="empty">アラートはありません</div>';
   const rows=unmatched.map(c=>{
     const fits=open.map(j=>({j,m:evalMatch(c,j)})).filter(x=>!x.m.hardNG&&x.m.score>=67).sort((a,b)=>b.m.score-a.m.score);
@@ -496,10 +569,10 @@ function renderDash(){
         <span class="badge ${r.fits.length?"b-green":"b-red"}">${r.fits.length?`適合求人 ${r.fits.length}件`:"適合求人なし"}</span>
         <button class="btn sm" onclick="gotoRematch('${r.c.id}')">求人を探索 →</button>
       </div>
-      ${r.fits.slice(0,3).map(f=>`<div class="small" style="margin-top:6px">・${esc(f.j.title)}（${esc(f.j.company)}） <b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b></div>`).join("")}
+      ${r.fits.slice(0,3).map(f=>`<div class="small" style="margin-top:6px">・${esc(jobLabel(f.j))} <b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b></div>`).join("")}
     </div>`).join(""):'<div class="empty">再探索対象の人材はいません</div>';
 }
-function jobName(id){const j=DB.jobs.find(x=>x.id===id);return j?j.title:"(削除済)";}
+function jobName(id){const j=DB.jobs.find(x=>x.id===id);return j?jobLabel(j):"(削除済)";}
 function gotoRematch(cid){
   showTab("match");
   document.getElementById("matchMode").value="cand";
@@ -563,7 +636,7 @@ function openCandModal(id){
   document.getElementById("candModalTitle").textContent=id?"人材を編集":"人材を登録";
   document.getElementById("pdfStatus").textContent="";
   const src=document.getElementById("f_source");
-  src.innerHTML='<option value="">なし</option>'+DB.jobs.map(j=>`<option value="${j.id}">${esc(j.title)}</option>`).join("");
+  src.innerHTML='<option value="">なし</option>'+DB.jobs.map(j=>`<option value="${j.id}">${esc(jobLabel(j))}</option>`).join("");
   const c=id?DB.cands.find(x=>x.id===id):{};
   setV("f_name",c.name);setV("f_kana",c.kana);setV("f_nationality",c.nationality);setV("f_birth",c.birth);
   setV("f_gender",c.gender);setV("f_visa",c.visa);setV("f_visaExpiry",c.visaExpiry);setV("f_jp",c.jpLevel);
@@ -572,7 +645,12 @@ function openCandModal(id){
   document.querySelectorAll("#f_quals input").forEach(i=>i.checked=(c.quals||[]).includes(i.value));
   document.getElementById("candModal").classList.add("open");
 }
-function setV(id,v){document.getElementById(id).value=v??"";}
+function setV(id,v){
+  const el=document.getElementById(id);
+  // 選択肢にない登録済みの値(旧ステータス等)が保存時に消えないよう、選択肢へ足す
+  if(el.tagName==="SELECT"&&v&&![...el.options].some(o=>o.value===v))el.add(new Option(v,v));
+  el.value=v??"";
+}
 function gV(id){return document.getElementById(id).value.trim();}
 function notifyMatch(c){
   if(!NOTIFY_URL)return;
@@ -584,12 +662,12 @@ function notifyMatch(c){
 // 新規登録した人材にマッチ率80%以上の募集中求人があればChatworkに通知
 function notifyHighMatch(c){
   if(!NOTIFY_URL)return;
-  const hits=DB.jobs.filter(j=>j.status==="募集中")
+  const hits=DB.jobs.filter(isOpenJob)
     .map(j=>({j,m:evalMatch(c,j)}))
     .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=4) // 未入力だらけの高スコアでは通知しない
     .sort((a,b)=>b.m.score-a.m.score);
   if(!hits.length)return;
-  const lines=hits.slice(0,5).map(x=>`・${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}%`);
+  const lines=hits.slice(0,5).map(x=>`・${x.j.jobCode?x.j.jobCode+" ":""}${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}%`);
   const msg=`[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]人材: ${c.name}${c.nationality?`（${c.nationality}）`:""}${c.visa?` / ${c.visa}`:""}\n適合求人 ${hits.length}件:\n${lines.join("\n")}${hits.length>5?`\n…ほか${hits.length-5}件`:""}\n\nアプリで確認: https://seijj08.github.io/jinzai-matching/[/info]`;
   try{
     fetch(NOTIFY_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain"},
@@ -620,38 +698,224 @@ async function delCand(id){
 }
 
 // ===== 求人 =====
+// 管理表「求人一覧」シートの列(この順序でCSV出力・取込する)
+const SHEET_COLS=[
+  ["求人ID","jobCode"],["区分","category"],["ステータス","status"],["企業・法人名","company"],["分野・職種","jobType"],
+  ["在留資格",j=>j.visaNote||(j.visas||[]).map(v=>VISA_LABEL[v]||v).join(" / ")],["対象エリア","area"],["勤務地","location"],["対象国籍・性別","target"],["募集人数（目安）","headcount"],
+  ["応募条件（日本語・資格・経験）",j=>j.requirement||reqSummary(j)],["給与・賞与目安",j=>j.salaryNote||(fmtSalaryRange(j)==="-"?"":"月給"+fmtSalaryRange(j))],["住居・寮・手当","housing"],["勤務時間・休日・残業","workHours"],
+  ["営業担当","sales"],["CS主担当","cs"],["候補者数（自動）","candCount"],["内定者数（自動）","offerCount"],["充足率（自動）",j=>fillRate(j)],
+  ["SNS集客・展開状況","sns"],["アピールポイント（アンケート等）","appeal"],["最新進捗・ネクストアクション","progress"],["最終更新日",j=>j.updatedOn||(j.createdAt?fmtDate(j.createdAt):"")],["参照ソース・求人票",j=>j.source||j.sourceUrl||""]
+];
+function sheetVal(j,name){const c=SHEET_COLS.find(x=>x[0]===name)[1];return (typeof c==="function"?c(j):j[c])??"";}
+function fillRate(j){return j.offerCount==null||!j.headcount?"":Math.round(j.offerCount/j.headcount*100)+"%";}
+function reqSummary(j){return [j.jpLevel?"日本語"+j.jpLevel+"以上":"",...(j.reqQuals||[])].filter(Boolean).join("、");}
+function sortJobs(list){
+  const rank=j=>{const i=JOB_STATUSES.indexOf(j.status);return i<0?JOB_STATUSES.length:i;};
+  return [...list].sort((a,b)=>rank(a)-rank(b)||(a.jobCode||"~").localeCompare(b.jobCode||"~")||(b.createdAt||"").localeCompare(a.createdAt||""));
+}
+function salesNames(j){return (j.sales||"").split(/[・、,\/\s]+/).filter(Boolean);}
+function safeUrl(u){return /^https?:\/\//i.test(u||"")?u:"";}
+function fillFilter(id,allLabel,values){
+  const el=document.getElementById(id),cur=el.value;
+  el.innerHTML=`<option value="">${allLabel}</option>`+values.map(v=>`<option value="${esc(v)}">${esc(VISA_LABEL[v]||v)}</option>`).join("");
+  if(values.includes(cur))el.value=cur;
+}
+function filteredJobs(){
+  const g=id=>document.getElementById(id).value;
+  const q=g("jSearch").trim().toLowerCase(),fs=g("jFilterStatus"),fc=g("jFilterCategory"),ft=g("jFilterType"),fv=g("jFilterVisa"),fp=g("jFilterSales");
+  return sortJobs(DB.jobs.filter(j=>
+    (!q||[j.title,j.memo,...SHEET_COLS.map(c=>sheetVal(j,c[0]))].join("\n").toLowerCase().includes(q))&&
+    (!fs||j.status===fs)&&(!fc||j.category===fc)&&(!ft||j.jobType===ft)&&(!fv||(j.visas||[]).includes(fv))&&(!fp||salesNames(j).includes(fp))));
+}
+function toggleJobStatusFilter(btn){
+  const el=document.getElementById("jFilterStatus"),s=btn.dataset.status;
+  el.value=el.value===s?"":s;renderJobs();
+}
+const openJobRows=new Set();
+function toggleJobRow(id){if(!openJobRows.delete(id))openJobRows.add(id);renderJobs();}
+function jobDetailHtml(j){
+  const item=(t,v)=>`<div><dt>${esc(t)}</dt><dd>${esc(v)||"-"}</dd></div>`;
+  const cond=["日本語: "+(j.jpLevel||"不問"),"資格: "+((j.reqQuals||[]).join("、")||"不問"),"月給: "+(fmtSalaryRange(j)==="-"?"未入力":fmtSalaryRange(j)),"夜勤: "+(j.night===""?"未確認":(j.night||"なし"))].join("\n");
+  return `<dl class="jobdetail">${SHEET_COLS.map(c=>item(c[0],sheetVal(j,c[0]))).join("")}${item("マッチング判定に使う条件",cond)}${j.memo?item("メモ",j.memo):""}</dl>`;
+}
 function renderJobs(){
-  const q=(document.getElementById("jSearch").value||"").toLowerCase();
-  const fs=document.getElementById("jFilterStatus").value;
-  const list=DB.jobs.filter(j=>(!q||(j.title+j.company).toLowerCase().includes(q))&&(!fs||j.status===fs));
-  const sb2={"募集中":"b-green","充足":"b-blue","終了":"b-gray"};
-  document.getElementById("jobBody").innerHTML=list.length?list.map(j=>`<tr>
-    <td><b>${esc(j.title)}</b>${j.sourceUrl?`<br><a href="${esc(j.sourceUrl)}" target="_blank" rel="noopener" class="small">📎 元データ</a>`:""}</td>
-    <td>${esc(j.company)}</td>
-    <td>${esc(j.jobType||"-")}</td>
-    <td>${esc(j.location||"-")}</td>
-    <td>${fmtSalaryRange(j)}</td>
-    <td>${(j.reqQuals||[]).map(x=>`<span class="badge b-gray">${esc(x)}</span>`).join(" ")||"不問"}</td>
-    <td>${(j.visas||[]).map(x=>`<span class="badge b-teal">${esc(x)}</span>`).join(" ")||"制限なし"}</td>
-    <td>${esc(j.jpLevel||"不問")}</td>
-    <td>${esc(j.night||"なし")}</td>
-    <td style="white-space:nowrap">${jobCheckBadge(j)}</td>
-    <td><span class="badge ${sb2[j.status]||"b-gray"}">${esc(j.status)}</span></td>
+  const uniq=a=>[...new Set(a.filter(Boolean))];
+  const statuses=[...JOB_STATUSES,...uniq(DB.jobs.map(j=>j.status)).filter(s=>!JOB_STATUSES.includes(s))];
+  fillFilter("jFilterStatus","全ステータス",statuses);
+  fillFilter("jFilterType","全分野",uniq(DB.jobs.map(j=>j.jobType)));
+  fillFilter("jFilterVisa","全在留資格",VISAS.filter(v=>DB.jobs.some(j=>(j.visas||[]).includes(v))));
+  fillFilter("jFilterSales","全営業担当",uniq(DB.jobs.flatMap(salesNames)));
+  const cur=document.getElementById("jFilterStatus").value;
+  document.getElementById("jobSummary").innerHTML=statuses.map(s=>{
+    const a=DB.jobs.filter(j=>j.status===s);
+    if(!a.length)return "";
+    return `<button class="sumchip ${cur===s?"on":""}" aria-pressed="${cur===s}" data-status="${esc(s)}" onclick="toggleJobStatusFilter(this)"><b>${a.length}</b>件 ${esc(s)}<br>募集枠 ${a.reduce((n,j)=>n+(Number(j.headcount)||0),0)}名</button>`;
+  }).join("");
+  const list=filteredJobs();
+  document.getElementById("jobBody").innerHTML=list.length?list.map(j=>{
+    const open=openJobRows.has(j.id),url=safeUrl(j.sourceUrl);
+    const txt=n=>{const v=esc(sheetVal(j,n));return v?`<div class="clamp" title="${v}">${v}</div>`:"-";};
+    return `<tr>
+    <td><b>${esc(j.jobCode||"-")}</b><br><span class="small">${esc(j.category||"")}</span></td>
+    <td><span class="badge ${JOB_STATUS_BADGE[j.status]||"b-gray"}">${esc(j.status||"-")}</span></td>
+    <td><b>${esc(j.company)}</b><br>${esc(j.jobType||"-")}${j.title&&j.title!==j.jobType?`<div class="small">${esc(j.title)}</div>`:""}
+      <div style="margin-top:3px">${(j.visas||[]).map(x=>`<span class="badge b-teal">${esc(VISA_LABEL[x]||x)}</span>`).join(" ")||'<span class="small">在留資格の制限なし</span>'}</div>${url?`<a href="${esc(url)}" target="_blank" rel="noopener" class="small">📎 元データ</a>`:""}</td>
+    <td>${txt("勤務地")}<span class="small">${esc(j.area||"")}</span></td>
+    <td>${esc(j.target||"-")}</td>
+    <td>${txt("応募条件（日本語・資格・経験）")}</td>
+    <td>${txt("給与・賞与目安")}${j.housing?`<div class="small clamp" style="margin-top:4px;-webkit-line-clamp:3" title="${esc(j.housing)}">🏠 ${esc(j.housing)}</div>`:""}</td>
+    <td><b>${esc(j.headcount??"-")}名</b><br><span class="small">候補 ${esc(j.candCount??"-")} / 内定 ${esc(j.offerCount??"-")}${fillRate(j)?`<br>充足率 ${fillRate(j)}`:""}</span></td>
+    <td>${txt("最新進捗・ネクストアクション")}</td>
+    <td>${esc(j.sales||"-")}<br><span class="small">${esc(j.cs||"")}</span></td>
+    <td>${esc(sheetVal(j,"最終更新日"))||"-"}${isOpenJob(j)?`<div style="margin-top:4px">${jobCheckBadge(j)}</div>`:""}</td>
     <td><div style="display:flex;flex-direction:column;gap:4px">
-      ${j.status==="募集中"?`<button class="btn sm" onclick="markJobChecked('${j.id}')">✓ 確認済にする</button>`:""}
+      <button class="btn sm gray" aria-expanded="${open}" onclick="toggleJobRow('${j.id}')">${open?"閉じる ▲":"詳細 ▼"}</button>
       <button class="btn sm" onclick="gotoJobMatch('${j.id}')">人材探索</button>
-      <button class="btn sm gray" onclick="openJobModal('${j.id}')">編集</button>
-      <button class="btn sm danger" onclick="delJob('${j.id}')">削除</button>
-    </div></td></tr>`).join(""):'<tr><td colspan="12" class="empty">求人が登録されていません</td></tr>';
+      ${isOpenJob(j)?`<button class="btn sm" title="募集中であることを確認した日付を更新します" onclick="markJobChecked('${j.id}')">✓ 確認済</button>`:""}
+      <div style="display:flex;gap:4px"><button class="btn sm gray" onclick="openJobModal('${j.id}')">編集</button><button class="btn sm danger" onclick="delJob('${j.id}')">削除</button></div>
+    </div></td></tr>${open?`<tr><td colspan="12">${jobDetailHtml(j)}</td></tr>`:""}`;
+  }).join(""):'<tr><td colspan="12" class="empty">該当する求人がありません</td></tr>';
+}
+function exportJobsCSV(){
+  const cell=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const list=filteredJobs();
+  const rows=[SHEET_COLS.map(c=>c[0]),...list.map(j=>SHEET_COLS.map(c=>sheetVal(j,c[0])))];
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv"}));
+  a.download=`求人一覧_${fmtDate(new Date()).replace(/\//g,"")}.csv`;
+  a.click();
+  toast(`${list.length}件をCSVに出力しました`);
+}
+
+// ===== 管理表「求人一覧」シートの取込 =====
+function parseDelimited(text){
+  text=text.replace(/^\ufeff/,"");
+  const sep=text.split("\n")[0].includes("\t")?"\t":",";
+  const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"'&&cur==="")q=true;
+    else if(c===sep){row.push(cur);cur="";}
+    else if(c==="\n"){row.push(cur);rows.push(row);row=[];cur="";}
+    else if(c!=="\r")cur+=c;
+  }
+  if(cur!==""||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+function sheetVisas(s){
+  const out=VISAS.filter(v=>v!=="介護"&&v!=="その他"&&s.includes(v));
+  if(s.includes("介護ビザ"))out.push("介護");
+  if(s.includes("技人国"))out.push("技術・人文知識・国際業務");
+  return out;
+}
+// 応募条件のうち必須部分だけを返す(【歓迎】【尚可】【目安】は判定に使わない)
+function requiredPart(s){
+  const m=s.match(/【必須】([^【]*)/);
+  return m?m[1]:s.replace(/【(?:歓迎|尚可|目安)】[^【]*/g,"");
+}
+function sheetQuals(s){
+  const r=requiredPart(s),out=[];
+  if(/介護福祉士資格(?:保持者|のみ)(?!\s*または)/.test(r))out.push("介護福祉士");
+  if(/普通(?:自動車)?(?:運転)?免許/.test(r))out.push("普通自動車免許");
+  if(/工業製品製造[^、。]*合格/.test(r))out.push("工業製品製造業");
+  return out;
+}
+// 「月給/基本給」の直後の金額だけを万円で読む(手取り・賞与・手当・年収は除く)
+function sheetSalary(s){
+  const m=s.match(/(?:月給|基本給)([\s\S]*)/);
+  const seg=m?m[1].split(/手取り|賞与|年収|手当|昇給|残業/)[0]:"";
+  const n=[...seg.matchAll(/(\d{1,3}(?:,\d{3})+|\d{6})\s*円|(\d{2}(?:\.\d+)?)\s*万/g)].map(x=>x[1]?Number(x[1].replace(/,/g,""))/10000:Number(x[2]));
+  if(!n.length)return {min:null,max:null};
+  const lo=Math.min(...n),hi=Math.max(...n);
+  return {min:lo,max:hi>lo?hi:null};
+}
+function sheetNight(s){
+  if(/夜勤(?:フルシフト|必須)/.test(s))return "必須";
+  if(/夜勤\s*(?:なし|無し)/.test(s))return "なし";
+  return s.includes("夜勤")?"あり（応相談）":"";
+}
+// シート1行 → 求人データ。old があれば上書きし、アプリだけにある項目(メモ・URL等)は残す
+function sheetRowToJob(r,old){
+  const t=n=>String(r[n]??"").trim();
+  const num=n=>{const v=t(n).replace(/[^\d.]/g,"");return v===""?null:Number(v);};
+  const req=t("応募条件（日本語・資格・経験）"),sal=t("給与・賞与目安"),hours=t("勤務時間・休日・残業");
+  const j={...(old||{id:"sheet-"+t("求人ID"),createdAt:new Date().toISOString(),lastChecked:null,memo:"",sourceUrl:""}),
+    jobCode:t("求人ID"),category:t("区分"),status:t("ステータス"),company:t("企業・法人名"),jobType:normJobType(t("分野・職種")),
+    visaNote:t("在留資格"),visas:sheetVisas(t("在留資格")),area:t("対象エリア"),location:t("勤務地"),target:t("対象国籍・性別"),headcount:num("募集人数（目安）")||1,
+    requirement:req,salaryNote:sal,housing:t("住居・寮・手当"),workHours:hours,sales:t("営業担当"),cs:t("CS主担当"),
+    candCount:num("候補者数（自動）"),offerCount:num("内定者数（自動）"),sns:t("SNS集客・展開状況"),appeal:t("アピールポイント（アンケート等）"),
+    progress:t("最新進捗・ネクストアクション"),updatedOn:t("最終更新日"),source:t("参照ソース・求人票")};
+  if(!j.title)j.title=j.jobType;
+  // 判定用の数値・選択は、新規かシートの元の文章が変わったときだけ読み直す(アプリで手直しした値を消さない)
+  const changed=(k,v)=>!old||(!!old[k]&&old[k]!==v);
+  if(changed("requirement",req)){const m=requiredPart(req).match(/N[1-5]/);j.jpLevel=m?m[0]:"";j.reqQuals=sheetQuals(req);}
+  if(changed("salaryNote",sal)){const s=sheetSalary(sal);j.salaryMin=s.min;j.salaryMax=s.max;}
+  if(changed("requirement",req)||changed("salaryNote",sal)||changed("workHours",hours))j.night=sheetNight([req,sal,hours].join("\n"));
+  return j;
+}
+let sheetPlan=null;
+function setSheetPlan(p){sheetPlan=p;const b=document.getElementById("sheetRunBtn");b.disabled=!p;b.style.opacity=p?"":".5";}
+function openSheetModal(){
+  document.getElementById("sheetText").value="";document.getElementById("sheetFile").value="";
+  document.getElementById("sheetPreview").innerHTML="";setSheetPlan(null);
+  document.getElementById("sheetModal").classList.add("open");
+}
+function readSheetFile(input){
+  const f=input.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{document.getElementById("sheetText").value=r.result;previewSheet();};
+  r.readAsText(f);
+}
+function buildSheetPlan(text){
+  const rows=parseDelimited(text);
+  const hi=rows.findIndex(r=>r.some(c=>c.trim()==="求人ID"));
+  if(hi<0)throw new Error("見出し行（求人ID）が見つかりません。1行目の見出しも含めてコピーしてください。");
+  const head=rows[hi].map(c=>c.trim());
+  const missing=SHEET_COLS.map(c=>c[0]).filter(n=>!head.includes(n));
+  if(missing.length)throw new Error("次の列が見つかりません: "+missing.join("、"));
+  const add=[],update=[],same=[],seen=new Set();
+  rows.slice(hi+1).forEach(cells=>{
+    const r={};head.forEach((n,i)=>{if(n)r[n]=cells[i]??"";});
+    const code=(r["求人ID"]||"").trim();
+    if(!code)return;
+    if(!/^[A-Za-z0-9_-]+$/.test(code))throw new Error("求人IDの形式が正しくありません: "+code);
+    if(seen.has(code))throw new Error("求人IDが重複しています: "+code);
+    seen.add(code);
+    const old=DB.jobs.find(j=>j.jobCode===code);
+    const j=sheetRowToJob(r,old);
+    if(!j.company)throw new Error(code+" の企業・法人名が空です");
+    if(!old)add.push(j);
+    else if(Object.keys(j).some(k=>JSON.stringify(j[k])!==JSON.stringify(old[k])))update.push(j);
+    else same.push(j);
+  });
+  return {add,update,same,other:DB.jobs.filter(j=>!seen.has(j.jobCode)).length};
+}
+function previewSheet(){
+  const box=document.getElementById("sheetPreview");
+  try{
+    const p=buildSheetPlan(document.getElementById("sheetText").value);
+    const block=(t,a)=>a.length?`<div style="margin-top:6px;font-weight:700">${t}</div>`+a.map(j=>`<div>・${esc(j.jobCode)} ${esc(j.company)}（${esc(j.jobType)}）[${esc(j.status)}]</div>`).join(""):"";
+    box.innerHTML=`<b>追加 ${p.add.length}件 / 更新 ${p.update.length}件 / 変更なし ${p.same.length}件</b>（シートにない求人 ${p.other}件はそのまま）${block("追加",p.add)}${block("更新",p.update)}`;
+    setSheetPlan(p.add.length+p.update.length?p:null);
+  }catch(e){box.innerHTML=`<div class="alert red">${esc(e.message)}</div>`;setSheetPlan(null);}
+}
+async function runSheetImport(){
+  if(!sheetPlan)return;
+  const list=[...sheetPlan.add,...sheetPlan.update];
+  setSheetPlan(null);
+  let ok=0;
+  for(const j of list){if(!await upsertRow("gm_jobs",j))break;ok++;}
+  await loadAll();renderAll();
+  document.getElementById("sheetPreview").innerHTML=ok===list.length?`<b>✅ ${ok}件を取り込みました</b>`:`<div class="alert red">${list.length}件中 ${ok}件で止まりました。もう一度「内容を確認」から実行してください。</div>`;
 }
 // 募集状況の最終確認バッジ(募集中のみ警告色: 7日以上=⚠ / 14日以上=🔴)
 function jobCheckDays(j){
-  const base=j.lastChecked||j.createdAt;
+  const base=j.lastChecked||j.updatedOn||j.createdAt;
   return base?Math.floor((Date.now()-new Date(base))/864e5):9999;
 }
 function jobCheckBadge(j){
-  const d=j.lastChecked?fmtDate(j.lastChecked):"未確認";
-  if(j.status!=="募集中")return `<span class="small">${d}</span>`;
+  const d=(j.lastChecked||j.updatedOn)?fmtDate(j.lastChecked||j.updatedOn):"未確認";
   const days=jobCheckDays(j);
   if(days>=14)return `<span class="badge b-red">🔴 ${d}</span>`;
   if(days>=7)return `<span class="badge b-amber">⚠ ${d}</span>`;
@@ -664,28 +928,41 @@ async function markJobChecked(id){
   renderAll();toast("募集状況を確認済にしました");
 }
 let editJobId=null;
+const JOB_TEXT_FIELDS={j_code:"jobCode",j_category:"category",j_area:"area",j_target:"target",j_requirement:"requirement",j_salaryNote:"salaryNote",j_housing:"housing",j_workHours:"workHours",j_sales:"sales",j_cs:"cs",j_candCount:"candCount",j_offerCount:"offerCount",j_sns:"sns",j_appeal:"appeal",j_progress:"progress",j_source:"source"};
 function openJobModal(id){
   editJobId=id||null;
   document.getElementById("jobModalTitle").textContent=id?"求人を編集":"求人を登録";
   document.getElementById("jobPdfStatus").textContent="";
   const j=id?DB.jobs.find(x=>x.id===id):{};
-  setV("j_title",j.title);setV("j_company",j.company);setV("j_type",j.jobType||"介護職員（施設）");setV("j_loc",j.location);
-  setV("j_salMin",j.salaryMin);setV("j_salMax",j.salaryMax);setV("j_jp",j.jpLevel);setV("j_night",j.night||"なし");
+  setV("j_title",j.title);setV("j_company",j.company);setV("j_type",j.jobType||"介護");setV("j_loc",j.location);
+  setV("j_salMin",j.salaryMin);setV("j_salMax",j.salaryMax);setV("j_jp",j.jpLevel);setV("j_night",id?(j.night??"なし"):"");
   setV("j_head",j.headcount||1);setV("j_status",j.status||"募集中");setV("j_url",j.sourceUrl);setV("j_memo",j.memo);
+  Object.entries(JOB_TEXT_FIELDS).forEach(([el,k])=>setV(el,j[k]));
   document.querySelectorAll("#j_quals input").forEach(i=>i.checked=(j.reqQuals||[]).includes(i.value));
   document.querySelectorAll("#j_visas input").forEach(i=>i.checked=(j.visas||[]).includes(i.value));
   document.getElementById("jobModal").classList.add("open");
 }
 async function saveJob(){
-  if(!gV("j_title")||!gV("j_company")){toast("求人名と企業名は必須です");return;}
+  if(!gV("j_company")){toast("企業・法人名は必須です");return;}
+  const code=gV("j_code");
+  if(code&&!/^[A-Za-z0-9_-]+$/.test(code)){toast("求人IDは半角の英数字とハイフンで入力してください");return;}
+  if(code&&DB.jobs.some(x=>x.jobCode===code&&x.id!==editJobId)){toast(`求人ID ${code} は別の求人で使われています`);return;}
+  const old=editJobId?(DB.jobs.find(x=>x.id===editJobId)||{}):{};
+  const num=id=>gV(id)===""?null:Number(gV(id));
+  const visas=[...document.querySelectorAll("#j_visas input:checked")].map(i=>i.value);
+  const texts={};
+  Object.entries(JOB_TEXT_FIELDS).forEach(([el,k])=>texts[k]=gV(el));
   const j={
-    id:editJobId||uid(),title:gV("j_title"),company:gV("j_company"),jobType:gV("j_type"),location:gV("j_loc"),
+    ...old,...texts,
+    id:editJobId||uid(),title:gV("j_title")||gV("j_type"),company:gV("j_company"),jobType:gV("j_type"),location:gV("j_loc"),
     salaryMin:Number(gV("j_salMin"))||null,salaryMax:Number(gV("j_salMax"))||null,
-    reqQuals:[...document.querySelectorAll("#j_quals input:checked")].map(i=>i.value),
-    visas:[...document.querySelectorAll("#j_visas input:checked")].map(i=>i.value),
+    reqQuals:[...document.querySelectorAll("#j_quals input:checked")].map(i=>i.value),visas,
+    visaNote:JSON.stringify([...visas].sort())===JSON.stringify([...(old.visas||[])].sort())?(old.visaNote||""):"",
+    candCount:num("j_candCount"),offerCount:num("j_offerCount"),
     jpLevel:gV("j_jp"),night:gV("j_night"),headcount:Number(gV("j_head"))||1,status:gV("j_status"),sourceUrl:gV("j_url"),memo:gV("j_memo"),
-    createdAt:editJobId?(DB.jobs.find(x=>x.id===editJobId)||{}).createdAt:new Date().toISOString(),
-    lastChecked:editJobId?(DB.jobs.find(x=>x.id===editJobId)||{}).lastChecked:null
+    createdAt:editJobId?old.createdAt:new Date().toISOString(),
+    lastChecked:editJobId?old.lastChecked:null,
+    updatedOn:fmtDate(new Date())
   };
   if(!await upsertRow("gm_jobs",j))return;
   if(editJobId){DB.jobs=DB.jobs.map(x=>x.id===editJobId?j:x);}else{DB.jobs.push(j);}
@@ -704,7 +981,7 @@ function refreshMatchTargets(){
   const sel=document.getElementById("matchTarget");
   const cur=sel.value;
   if(mode==="job"){
-    sel.innerHTML=DB.jobs.map(j=>`<option value="${j.id}">${esc(j.title)}（${esc(j.company)}）[${esc(j.status)}]</option>`).join("");
+    sel.innerHTML=sortJobs(DB.jobs).map(j=>`<option value="${j.id}">${j.jobCode?esc(j.jobCode)+" ":""}${esc(jobLabel(j))}[${esc(j.status)}]</option>`).join("");
   }else{
     sel.innerHTML=DB.cands.map(c=>`<option value="${c.id}">${esc(c.name)}（${esc(c.visa||"在留資格未設定")}）[${esc(c.status)}]</option>`).join("");
   }
@@ -731,8 +1008,8 @@ function renderMatch(){
   }else{
     const c=DB.cands.find(x=>x.id===tid);if(!c){box.innerHTML="";return;}
     let jobs=DB.jobs;
-    if(onlyOpen)jobs=jobs.filter(j=>j.status==="募集中");
-    rows=jobs.map(j=>({label:`${j.title}`,sub:`${j.company} / ${j.location||"勤務地未設定"} / ${fmtSalaryRange(j)}`,m:evalMatch(c,j),id:j.id,type:"job"}));
+    if(onlyOpen)jobs=jobs.filter(isOpenJob);
+    rows=jobs.map(j=>({label:jobLabel(j),sub:[j.jobCode,j.status,j.location||"勤務地未設定",fmtSalaryRange(j)==="-"?"月給未入力":fmtSalaryRange(j),j.target].filter(Boolean).join(" / "),m:evalMatch(c,j),id:j.id,type:"job"}));
   }
   rows.sort((a,b)=>(a.m.hardNG?1:0)-(b.m.hardNG?1:0)||b.m.score-a.m.score);
   box.innerHTML=rows.length?rows.map(r=>{
@@ -879,7 +1156,10 @@ function applyAIJob(d,st){
   const found=[];
   const set=(id,v,label)=>{if(v===null||v===undefined||v==="")return;document.getElementById(id).value=v;found.push(label);};
   const setSel=(id,v,label)=>{if(!v)return;const el=document.getElementById(id);if([...el.options].some(o=>o.value===v)){el.value=v;found.push(label);}};
-  set("j_title",d.title,"求人名");set("j_company",d.company,"企業・施設名");setSel("j_type",d.jobType,"職種");
+  set("j_title",d.title,"求人名");set("j_company",d.company,"企業・施設名");setSel("j_type",normJobType(d.jobType),"職種");
+  setSel("j_category",d.category,"区分");setSel("j_area",d.area,"対象エリア");set("j_target",d.target,"対象国籍・性別");
+  set("j_requirement",d.requirement,"応募条件");set("j_salaryNote",d.salaryNote,"給与・賞与目安");set("j_housing",d.housing,"住居・寮・手当");
+  set("j_workHours",d.workHours,"勤務時間・休日・残業");set("j_appeal",d.appeal,"アピールポイント");
   set("j_loc",d.location,"勤務地");set("j_salMin",d.salaryMin,"月給下限");set("j_salMax",d.salaryMax,"月給上限");
   set("j_url",d.sourceUrl,"元データURL");set("j_memo",d.memo,"メモ");
   if(Array.isArray(d.reqQuals)&&d.reqQuals.length){
