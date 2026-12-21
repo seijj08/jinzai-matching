@@ -431,6 +431,7 @@ function buildCandidate_(a, formTitle, createdAtIso) {
     visa: mapVisa_(a.visa),
     visaExpiry: s_(a.visaExpiry),
     jpLevel: mapJpLevel_(a.jp),
+    fields: textFields_(Array.isArray(a.field) ? a.field.join("、") : a.field),
     quals: mapQuals_(a.quals),
     expYears: "",
     desiredLoc: s_(a.desiredLoc),
@@ -769,7 +770,7 @@ function parseJobWithAI_(body) {
 
 // =====================================================================
 // 高マッチ通知: 人材登録時にマッチ率80%以上の募集中求人があればChatworkへ
-// 判定ロジックはアプリのevalMatchと同一(6条件、在留資格/日本語の不適合は除外)
+// 判定ロジックはアプリのevalMatchと同一(7条件、在留資格/日本語/分野の不適合は除外)
 // =====================================================================
 var JPLV_ = { "N1": 5, "N2": 4, "N3": 3, "N4": 2, "JFT-Basic": 2, "N5": 1, "": 0 };
 
@@ -801,6 +802,30 @@ function locTokens_(s) {
   });
   return Object.keys(out);
 }
+// 分野の判定(アプリのjobField/candFieldsと同一ロジック)
+var FIELD_JOB_TYPES_ = { "介護": ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手"], "飲食料品製造": ["飲食料品製造"], "工業製品製造": ["工業製品製造"], "自動車整備": ["自動車整備"], "外食": ["外食業"], "ドライバー": ["自動車運送業（ドライバー）"], "農業": ["農業"], "漁業": ["漁業"], "建設": ["建設"], "ビルクリーニング": ["ビルクリーニング"], "宿泊": ["宿泊"], "造船・舶用工業": ["造船・舶用工業"], "航空": ["航空"], "鉄道": ["鉄道"], "林業": ["林業"], "木材産業": ["木材産業"] };
+var FIELD_WORDS_ = [
+  ["介護", /介護|kaigo/i], ["飲食料品製造", /飲食料?品|食品|水産加工|inshoku|pengolahan makanan/i], ["工業製品製造", /工業製品|kougyou|manufaktur/i],
+  ["自動車整備", /自動車整備|seibi/i], ["外食", /外食|gaishoku/i], ["ドライバー", /ドライバー|運送|driver/i], ["農業", /農業|pertanian|nougyo/i],
+  ["漁業", /漁業|perikanan|gyogyo/i], ["建設", /建設|kensetsu|konstruksi/i], ["ビルクリーニング", /ビルクリーニング|cleaning/i], ["宿泊", /宿泊|perhotelan/i],
+  ["造船・舶用工業", /造船|舶用/], ["航空", /航空/], ["鉄道", /鉄道/], ["林業", /林業/], ["木材産業", /木材/]
+];
+var QUAL_FIELD_ = { "介護福祉士": "介護", "実務者研修": "介護", "初任者研修": "介護", "認知症介護基礎研修": "介護", "介護技能評価試験合格": "介護", "介護日本語評価試験合格": "介護", "介護技能実習評価試験": "介護", "専門級(介護)": "介護", "飲食料品製造業": "飲食料品製造", "専門級(食品製造)": "飲食料品製造", "食品製造技能実習評価試験": "飲食料品製造", "工業製品製造業": "工業製品製造", "専門級(プラスチック成形)": "工業製品製造", "専門級(溶接)": "工業製品製造", "機械加工技能実習評価試験": "工業製品製造", "溶接技能実習評価試験": "工業製品製造", "外食業": "外食", "建設技能実習評価試験": "建設" };
+function jobField_(j) {
+  return Object.keys(FIELD_JOB_TYPES_).filter(function (f) { return FIELD_JOB_TYPES_[f].indexOf(j.jobType) >= 0; })[0] || "";
+}
+function textFields_(s) {
+  return FIELD_WORDS_.filter(function (w) { return w[1].test(s || ""); }).map(function (w) { return w[0]; });
+}
+function candFields_(c) {
+  if (c.fields && c.fields.length) return c.fields;
+  var m = (c.memo || "").match(/^就職希望分野:(.*)$/m);
+  var d = m ? textFields_(m[1]) : [];
+  if (d.length) return d;
+  var out = [];
+  (c.quals || []).forEach(function (q) { if (QUAL_FIELD_[q]) push_(out, QUAL_FIELD_[q]); });
+  return out;
+}
 // 介護資格の上下関係
 var QUAL_LADDER_ = { "初任者研修": ["初任者研修", "実務者研修", "介護福祉士"], "実務者研修": ["実務者研修", "介護福祉士"] };
 function hasQual_(quals, req) {
@@ -813,6 +838,8 @@ function matchScore_(c, j) {
   function judge(ok) { if (ok) passed++; else failed++; }
   var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0; judge(visaOK);
   var jpOK = !j.jpLevel || (JPLV_[c.jpLevel || ""] || 0) >= (JPLV_[j.jpLevel] || 0); judge(jpOK);
+  var jf = jobField_(j), cf = candFields_(c), fieldNG = false;
+  if (jf && cf.length) { fieldNG = cf.indexOf(jf) < 0; judge(!fieldNG); }
   var req = j.reqQuals || [];
   judge(req.every(function (q) { return hasQual_(c.quals || [], q); }));
   if (j.location && c.desiredLoc) {
@@ -822,7 +849,7 @@ function matchScore_(c, j) {
   if (c.desiredSalary && (j.salaryMax || j.salaryMin)) { judge((j.salaryMax || j.salaryMin) >= c.desiredSalary); }
   if (j.night !== "") judge(!(j.night === "必須" && c.night === "不可"));
   var denom = passed + failed;
-  return { score: denom ? Math.round(passed / denom * 100) : 0, hardNG: (!visaOK || !jpOK), determined: denom };
+  return { score: denom ? Math.round(passed / denom * 100) : 0, hardNG: (!visaOK || !jpOK || fieldNG), determined: denom };
 }
 
 function notifyHighMatches_(cand) {

@@ -204,7 +204,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <select id="matchTarget" onchange="renderMatch()" style="min-width:260px"></select>
       <label style="display:inline-flex;align-items:center;gap:5px;margin:0"><input type="checkbox" id="matchOnlyOpen" checked onchange="renderMatch()"> 募集中/未マッチのみ</label>
     </div>
-    <p class="small">条件ごとに ✓（適合）/ ✕（ミスマッチ）を表示。在留資格・日本語レベルの不適合は「不可」と判定します。</p>
+    <p class="small">条件ごとに ✓（適合）/ ✕（ミスマッチ）を表示。在留資格・日本語レベル・分野の不適合は「不可」と判定します。分野は本人の希望分野、回答がなければ保有資格から判断します。</p>
   </div>
   <div id="matchResults"></div>
 </section>
@@ -229,6 +229,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <div class="fitem"><label>在留資格 *</label><select id="f_visa" style="width:100%"></select></div>
       <div class="fitem"><label>在留期限</label><input type="date" id="f_visaExpiry" style="width:100%"></div>
       <div class="fitem"><label>日本語レベル(JLPT)</label><select id="f_jp" style="width:100%"><option value="">未取得/不明</option><option>N1</option><option>N2</option><option>N3</option><option>N4</option><option>N5</option><option>JFT-Basic</option></select></div>
+      <div class="fitem wide"><label>希望分野（マッチング判定に使用。未選択なら保有資格から判断）</label><div class="checks" id="f_fields"></div></div>
       <div class="fitem wide"><label>保有資格</label><div class="checks" id="f_quals"></div></div>
       <div class="fitem"><label>介護経験年数</label><input type="number" id="f_exp" min="0" style="width:100%"></div>
       <div class="fitem"><label>希望勤務地（複数は「、」区切り）</label><input type="text" id="f_loc" placeholder="例: 大阪市、堺市" style="width:100%"></div>
@@ -421,6 +422,7 @@ async function init(){
   const fv=document.getElementById("f_visa");
   fv.innerHTML='<option value=""></option>'+VISAS.map(v=>`<option>${v}</option>`).join("");
   document.getElementById("natList").innerHTML=NATIONS.map(n=>`<option value="${n}">`).join("");
+  document.getElementById("f_fields").innerHTML=Object.keys(FIELD_JOB_TYPES).map(f=>`<label><input type="checkbox" value="${f}">${f}</label>`).join("");
   document.getElementById("f_quals").innerHTML=QUALS.map(q=>`<label><input type="checkbox" value="${q}">${q}</label>`).join("");
   document.getElementById("j_status").innerHTML=JOB_STATUSES.map(s=>`<option>${s}</option>`).join("");
   document.getElementById("j_type").innerHTML=JOB_TYPES.map(s=>`<option>${s}</option>`).join("");
@@ -487,6 +489,28 @@ function locTokens(s){
   });
   return [...out];
 }
+// 分野 → 求人の分野・職種。ここにない職種(技人国・その他)は分野を判定しない
+const FIELD_JOB_TYPES={ "介護": ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手"], "飲食料品製造": ["飲食料品製造"], "工業製品製造": ["工業製品製造"], "自動車整備": ["自動車整備"], "外食": ["外食業"], "ドライバー": ["自動車運送業（ドライバー）"], "農業": ["農業"], "漁業": ["漁業"], "建設": ["建設"], "ビルクリーニング": ["ビルクリーニング"], "宿泊": ["宿泊"], "造船・舶用工業": ["造船・舶用工業"], "航空": ["航空"], "鉄道": ["鉄道"], "林業": ["林業"], "木材産業": ["木材産業"] };
+const FIELD_WORDS=[
+  ["介護", /介護|kaigo/i], ["飲食料品製造", /飲食料?品|食品|水産加工|inshoku|pengolahan makanan/i], ["工業製品製造", /工業製品|kougyou|manufaktur/i],
+  ["自動車整備", /自動車整備|seibi/i], ["外食", /外食|gaishoku/i], ["ドライバー", /ドライバー|運送|driver/i], ["農業", /農業|pertanian|nougyo/i],
+  ["漁業", /漁業|perikanan|gyogyo/i], ["建設", /建設|kensetsu|konstruksi/i], ["ビルクリーニング", /ビルクリーニング|cleaning/i], ["宿泊", /宿泊|perhotelan/i],
+  ["造船・舶用工業", /造船|舶用/], ["航空", /航空/], ["鉄道", /鉄道/], ["林業", /林業/], ["木材産業", /木材/]
+];
+const QUAL_FIELD={ "介護福祉士": "介護", "実務者研修": "介護", "初任者研修": "介護", "認知症介護基礎研修": "介護", "介護技能評価試験合格": "介護", "介護日本語評価試験合格": "介護", "介護技能実習評価試験": "介護", "専門級(介護)": "介護", "飲食料品製造業": "飲食料品製造", "専門級(食品製造)": "飲食料品製造", "食品製造技能実習評価試験": "飲食料品製造", "工業製品製造業": "工業製品製造", "専門級(プラスチック成形)": "工業製品製造", "専門級(溶接)": "工業製品製造", "機械加工技能実習評価試験": "工業製品製造", "溶接技能実習評価試験": "工業製品製造", "外食業": "外食", "建設技能実習評価試験": "建設" };
+function jobField(j){return Object.keys(FIELD_JOB_TYPES).find(f=>FIELD_JOB_TYPES[f].includes(j.jobType))||"";}
+function textFields(s){return FIELD_WORDS.filter(w=>w[1].test(s||"")).map(w=>w[0]);}
+// 本人の希望分野: 編集画面で選んだ値、なければ応募フォームの回答(メモの「就職希望分野」)
+function desiredFields(c){
+  if(c.fields&&c.fields.length)return c.fields;
+  const m=(c.memo||"").match(/^就職希望分野:(.*)$/m);
+  return m?textFields(m[1]):[];
+}
+// 判定に使う分野: 希望分野が不明な人は保有資格から判断
+function candFields(c){
+  const d=desiredFields(c);
+  return d.length?d:[...new Set((c.quals||[]).map(q=>QUAL_FIELD[q]).filter(Boolean))];
+}
 // 介護資格の上下関係(上位資格は下位要件を満たす)
 const QUAL_LADDER={"初任者研修":["初任者研修","実務者研修","介護福祉士"],"実務者研修":["実務者研修","介護福祉士"]};
 function hasQual(quals,req){
@@ -506,6 +530,8 @@ function evalMatch(c,j){
   checks.push({k:"在留資格",state:visaOK?"ok":"ng",hard:true,d:`本人: ${c.visa||"未設定"} ／ 受入: ${(j.visas&&j.visas.length)?j.visas.join("・"):"制限なし"}`});
   const jpOK=!j.jpLevel||JPLV[c.jpLevel||""]>=JPLV[j.jpLevel];
   checks.push({k:"日本語",state:jpOK?"ok":"ng",hard:true,d:`本人: ${c.jpLevel||"未取得"} ／ 要件: ${j.jpLevel||"不問"}以上`});
+  const jf=jobField(j),cf=candFields(c);
+  checks.push({k:"分野",state:jf&&cf.length?(cf.includes(jf)?"ok":"ng"):"na",hard:true,d:jf?(cf.length?`本人: ${cf.join("・")} ／ 求人: ${jf}`:"本人の希望分野・資格が不明のため判定対象外"):"分野を問わない求人のため判定対象外"});
   const req=j.reqQuals||[];
   const missing=req.filter(q=>!hasQual(c.quals||[],q));
   checks.push({k:"資格",state:missing.length===0?"ok":"ng",hard:false,d:missing.length?`不足: ${missing.join("・")}`:(req.length?`要件充足（${req.join("・")}）`:"資格不問")});
@@ -607,7 +633,7 @@ function renderCands(){
     <td><span class="badge b-teal">${esc(c.visa||"-")}</span>${c.visaExpiry?`<br><span class="small">期限: ${esc(c.visaExpiry)}</span>`:""}</td>
     <td>${esc(c.jpLevel||"-")}</td>
     <td>${qualBadges(c.quals)}</td>
-    <td><span class="small">${esc(c.desiredLoc||"-")}<br>${c.desiredSalary?c.desiredSalary+"万円":"月給-"} / 夜勤${esc(c.night||"-")}</span></td>
+    <td><span class="small">${desiredFields(c).length?`<b>${esc(desiredFields(c).join("・"))}</b><br>`:""}${esc(c.desiredLoc||"-")}<br>${c.desiredSalary?c.desiredSalary+"万円":"月給-"} / 夜勤${esc(c.night||"-")}</span></td>
     <td><span class="badge ${sb2[c.status]||"b-gray"}">${esc(c.status)}</span></td>
     <td><div style="display:flex;flex-direction:column;gap:4px">
       <button class="btn sm" onclick="gotoRematch('${c.id}')">求人探索</button>
@@ -642,6 +668,8 @@ function openCandModal(id){
   setV("f_gender",c.gender);setV("f_visa",c.visa);setV("f_visaExpiry",c.visaExpiry);setV("f_jp",c.jpLevel);
   setV("f_exp",c.expYears);setV("f_loc",c.desiredLoc);setV("f_salary",c.desiredSalary);setV("f_night",c.night||"応相談");
   setV("f_phone",c.phone);setV("f_email",c.email);setV("f_status",c.status||"未マッチ");setV("f_source",c.sourceJob);setV("f_memo",c.memo);
+  const fields=desiredFields(c);
+  document.querySelectorAll("#f_fields input").forEach(i=>i.checked=fields.includes(i.value));
   document.querySelectorAll("#f_quals input").forEach(i=>i.checked=(c.quals||[]).includes(i.value));
   document.getElementById("candModal").classList.add("open");
 }
@@ -680,6 +708,7 @@ async function saveCand(){
   const c={
     id:editCandId||uid(),name:gV("f_name"),kana:gV("f_kana"),nationality:gV("f_nationality"),birth:gV("f_birth"),
     gender:gV("f_gender"),visa:gV("f_visa"),visaExpiry:gV("f_visaExpiry"),jpLevel:gV("f_jp"),
+    fields:[...document.querySelectorAll("#f_fields input:checked")].map(i=>i.value),
     quals:[...document.querySelectorAll("#f_quals input:checked")].map(i=>i.value),
     expYears:gV("f_exp"),desiredLoc:gV("f_loc"),desiredSalary:Number(gV("f_salary"))||null,night:gV("f_night"),
     phone:gV("f_phone"),email:gV("f_email"),status:gV("f_status"),sourceJob:gV("f_source"),memo:gV("f_memo"),
@@ -1021,7 +1050,7 @@ function renderMatch(){
         <span class="small" style="white-space:nowrap">確認済 ${r.m.passed}/${r.m.denom}項目${r.m.unknown?`・未入力 ${r.m.unknown}件`:""}</span>
         <span class="name">${esc(r.label)}</span>
         <span class="small">${esc(r.sub)}</span>
-        ${r.m.hardNG?'<span class="badge b-red">不可（在留資格/日本語）</span>':(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
+        ${r.m.hardNG?'<span class="badge b-red">不可（${r.m.checks.filter(x=>x.hard&&x.state==="ng").map(x=>x.k).join("・")}）</span>':(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
       </div>
       <div style="margin-top:8px">${r.m.checks.map(chipHtml).join("")}</div>
       <div class="small" style="margin-top:6px">${r.m.checks.filter(x=>x.state==="ng").map(x=>`<div>✕ <b>${x.k}</b>: ${esc(x.d)}</div>`).join("")||"判定できた条件はすべて適合しています"}</div>
