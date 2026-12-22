@@ -653,16 +653,31 @@ function dropboxStep2_connect() {
   Logger.log("✅ Dropboxに接続しました。続けて dropboxStep3_test を実行してください。");
 }
 // 接続確認(書き込みはしない): 保存先フォルダの中身の件数を表示。フォルダ未設定ならトップのフォルダ名を一覧表示
+// 保存先フォルダ。DropboxのページのURL(https://www.dropbox.com/home/...)を貼っても読み取る
+function dropboxFolder_() {
+  var f = prop_("DROPBOX_FOLDER");
+  var m = f.match(/^https?:\/\/(?:www\.)?dropbox\.com\/home(\/[^?#]*)?/);
+  if (m) f = decodeURIComponent(m[1] || "");
+  return f.replace(/\/+$/, "");
+}
 function dropboxStep3_test() {
-  var folder = prop_("DROPBOX_FOLDER");
-  var r = dropboxApi_("files/list_folder", { path: folder || "", limit: 200 });
+  var folder = dropboxFolder_();
+  var props = PropertiesService.getScriptProperties();
+  var r = null, tried = [];
+  // チーム全体を基準にした場所か、自分のフォルダを基準にした場所かを順に試す
+  ["team", "home"].some(function (mode) {
+    props.setProperty("DROPBOX_ROOT_MODE", mode);
+    try { r = dropboxApi_("files/list_folder", { path: folder, limit: 200 }); return true; }
+    catch (e) { tried.push(mode + ": " + String(e.message).slice(0, 200)); return false; }
+  });
+  if (!r) throw new Error("保存先フォルダが見つかりません: " + folder + "\n" + tried.join("\n"));
   if (!folder) {
     Logger.log("DROPBOX_FOLDER が未設定です。トップにあるフォルダ:\n" +
       r.entries.filter(function (x) { return x[".tag"] === "folder"; }).map(function (x) { return "  " + x.path_display; }).join("\n") +
       "\n保存先を DROPBOX_FOLDER に「/フォルダ名」の形で設定してください。");
     return;
   }
-  Logger.log("✅ 保存先フォルダ " + folder + " を確認しました(ファイル・フォルダ " + r.entries.length + (r.has_more ? "件以上" : "件") + ")");
+  Logger.log("✅ 保存先フォルダ " + folder + " を確認しました(基準: " + prop_("DROPBOX_ROOT_MODE") + "、ファイル・フォルダ " + r.entries.length + (r.has_more ? "件以上" : "件") + ")");
 }
 // アクセストークン(4時間有効)を発行してキャッシュ
 function dropboxToken_() {
@@ -681,6 +696,7 @@ function dropboxToken_() {
 }
 // チーム用Dropboxでは、チームフォルダを含むルートを基準にする
 function dropboxPathRoot_() {
+  if (prop_("DROPBOX_ROOT_MODE") === "home") return "";
   var cache = CacheService.getScriptCache();
   var v = cache.get("dbx_root");
   if (v !== null) return v;
@@ -717,13 +733,13 @@ function asciiJson_(obj) {
   return JSON.stringify(obj).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4); });
 }
 function dropboxUpload_(name, base64) {
-  var folder = prop_("DROPBOX_FOLDER");
+  var folder = dropboxFolder_();
   if (!folder) throw new Error("保存先フォルダ(DROPBOX_FOLDER)が未設定です");
   name = s_(name).replace(/[\\\/]/g, "／") || ("求人票_" + Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyyMMdd_HHmmss") + ".pdf");
   var res = UrlFetchApp.fetch("https://content.dropboxapi.com/2/files/upload", {
     method: "post",
     contentType: "application/octet-stream",
-    headers: dropboxHeaders_({ "Dropbox-API-Arg": asciiJson_({ path: folder.replace(/\/+$/, "") + "/" + name, mode: "add", autorename: true }) }),
+    headers: dropboxHeaders_({ "Dropbox-API-Arg": asciiJson_({ path: folder + "/" + name, mode: "add", autorename: true }) }),
     payload: Utilities.base64Decode(base64),
     muteHttpExceptions: true
   });
