@@ -1160,7 +1160,7 @@ async function parseJobPDF(file){
   }catch(e){st.textContent="⚠ 読み取りに失敗しました: "+e.message;}
 }
 // ===== 求人票の原本をDropboxに保存 =====
-const DROPBOX_ENABLED=false; // Dropbox連携の設定(Apps Script側)が終わったら true にする
+const DROPBOX_ENABLED=true; // Dropbox連携(Apps Script側の設定済み 2026-12-22)
 const DBX_MAX_MB=20;
 let pendingJobFile=null;
 function setPendingJobFile(file){
