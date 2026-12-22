@@ -166,7 +166,10 @@ function setup() {
   var myId = ensureTranslatedCopy_("my");
   var viId = ensureTranslatedCopy_("vi");
 
-  // 3) 回答送信トリガーを3フォームに設定(重複防止)
+  // 3) 習得資格・就職希望の選択肢を最新に
+  updateQualFieldChoices();
+
+  // 4) 回答送信トリガーを3フォームに設定(重複防止)
   [CONFIG.FORM_ID_INDONESIA, myId, viId].forEach(ensureTrigger_);
 
   Logger.log("========================================");
@@ -175,6 +178,63 @@ function setup() {
   Logger.log("ミャンマー語版:   " + FormApp.openById(myId).getPublishedUrl());
   Logger.log("ベトナム語版:     " + FormApp.openById(viId).getPublishedUrl());
   Logger.log("========================================");
+}
+
+// =====================================================================
+// 「習得資格」「就職希望」の選択肢(3言語共通)。変えたら updateQualFieldChoices を実行
+// =====================================================================
+var FORM_QUAL_CHOICES = [
+  "[日本の資格] 介護職員初任者研修 (Shoninsha Kenshuu)", "[日本の資格] 実務者研修 (Jitsumusha Kenshuu)",
+  "[日本の資格] 介護福祉士 (Kaigo Fukushishi)", "[日本の資格] 認知症介護基礎研修 (Ninchishou Kaigo Kiso Kenshuu)",
+  "[日本の資格] 普通自動車免許 (Futsuu Jidousha Menkyo)", "[日本の資格] 中型自動車免許 (Chuugata Menkyo)",
+  "[日本の資格] 大型自動車免許 (Oogata Menkyo)", "[日本の資格] 第二種運転免許 (Dai-nishu Menkyo)",
+  "[日本の資格] フォークリフト運転技能講習 (Forklift)", "[日本の資格] 玉掛け技能講習 (Tamakake)",
+  "[日本の資格] 自動車整備士 3級以上 (Jidousha Seibishi)", "[日本の資格] 調理師 (Chourishi)",
+  "[日本の資格] 食品衛生責任者 (Shokuhin Eisei Sekininsha)",
+  "[特定技能試験] 介護技能評価試験 (Kaigo Ginou Hyouka Shiken)", "[特定技能試験] 介護日本語評価試験 (Kaigo Nihongo Hyouka Shiken)",
+  "[特定技能試験] ビルクリーニング (Building Cleaning)", "[特定技能試験] 工業製品製造業 (Kougyou Seihin Seizougyou)",
+  "[特定技能試験] 建設 (Kensetsu)", "[特定技能試験] 造船・舶用工業 (Zousen / Shipbuilding)",
+  "[特定技能試験] 自動車整備 (Jidousha Seibi)", "[特定技能試験] 航空 (Koukuu)", "[特定技能試験] 宿泊 (Shukuhaku)",
+  "[特定技能試験] 自動車運送業 (Jidousha Unsougyou / Driver)", "[特定技能試験] 鉄道 (Tetsudou)",
+  "[特定技能試験] 農業 (Nougyou)", "[特定技能試験] 漁業 (Gyogyou)",
+  "[特定技能試験] 飲食料品製造業 (Inshokuryouhin Seizougyou)", "[特定技能試験] 外食業 (Gaishokugyou)",
+  "[特定技能試験] 林業 (Ringyou)", "[特定技能試験] 木材産業 (Mokuzai Sangyou)",
+  "[専門級・随時3級] 介護 (Senmonkyuu Kaigo)", "[専門級・随時3級] ビルクリーニング (Senmonkyuu Building Cleaning)",
+  "[専門級・随時3級] 工業製品製造：機械加工・溶接・プラスチック成形など (Senmonkyuu Kougyou Seihin)",
+  "[専門級・随時3級] 建設 (Senmonkyuu Kensetsu)", "[専門級・随時3級] 造船・舶用工業 (Senmonkyuu Zousen)",
+  "[専門級・随時3級] 自動車整備 (Senmonkyuu Jidousha Seibi)", "[専門級・随時3級] 航空 (Senmonkyuu Koukuu)",
+  "[専門級・随時3級] 宿泊 (Senmonkyuu Shukuhaku)", "[専門級・随時3級] 鉄道 (Senmonkyuu Tetsudou)",
+  "[専門級・随時3級] 農業 (Senmonkyuu Nougyou)", "[専門級・随時3級] 漁業 (Senmonkyuu Gyogyou)",
+  "[専門級・随時3級] 飲食料品製造：食品製造 (Senmonkyuu Shokuhin Seizou)", "[専門級・随時3級] 外食 (Senmonkyuu Gaishoku)",
+  "[専門級・随時3級] 林業 (Senmonkyuu Ringyou)", "[専門級・随時3級] 木材産業 (Senmonkyuu Mokuzai)",
+  "[その他] 看護師：母国の資格 (Nurse)", "[なし] 資格なし (None)"
+];
+var FORM_FIELD_CHOICES = [
+  "介護 (Kaigo)", "ビルクリーニング (Building Cleaning)", "工業製品製造 (Kougyou Seihin Seizou/Manufaktur)",
+  "建設 (Kensetsu)", "造船・舶用工業 (Zousen / Shipbuilding)", "自動車整備 (Jidousha Seibi)", "航空 (Koukuu)",
+  "宿泊 (Shukuhaku)", "自動車運送業・ドライバー (Driver)", "鉄道 (Tetsudou)", "農業 (Nougyou)", "漁業 (Gyogyou)",
+  "飲食料品製造 (Inshoku ryoushin seizou/PM)", "外食 (Gaishoku)", "林業 (Ringyou)", "木材産業 (Mokuzai Sangyou)",
+  "技人国：通訳・事務・技術職 (Gijinkoku)"
+];
+// 3フォームの「習得資格」「就職希望」の選択肢を最新にする(何度実行してもよい。過去の回答は消えない)
+function updateQualFieldChoices() {
+  var ids = [CONFIG.FORM_ID_INDONESIA, prop_("FORM_MY"), prop_("FORM_VI")];
+  ids.forEach(function (id) {
+    if (!id) return;
+    var form = FormApp.openById(id), done = [];
+    form.getItems().forEach(function (item) {
+      var key = detectKey_(item.getTitle());
+      if (key !== "quals" && key !== "field") return;
+      var choices = key === "quals" ? FORM_QUAL_CHOICES : FORM_FIELD_CHOICES;
+      if (item.getType() === FormApp.ItemType.CHECKBOX) {
+        item.asCheckboxItem().setChoiceValues(choices).showOtherOption(true);
+      } else if (item.getType() === FormApp.ItemType.MULTIPLE_CHOICE) {
+        item.asMultipleChoiceItem().setChoiceValues(choices).showOtherOption(true);
+      } else return;
+      done.push(key === "quals" ? "習得資格(" + choices.length + "件)" : "就職希望(" + choices.length + "件)");
+    });
+    Logger.log("✅ " + form.getTitle() + ": " + (done.join("・") || "対象の質問が見つかりません"));
+  });
 }
 
 // 国籍質問を先頭に追加(既にあれば何もしない)
@@ -483,36 +543,47 @@ function mapJpLevel_(arr) {
   return "";
 }
 
-// フォームの資格選択肢 → アプリの資格名(前方一致ではなく含有判定、上から順に評価)
+// フォームの資格選択肢 → アプリの資格名
+// 今の選択肢は「[グループ] 名称 (ローマ字)」。以前の選択肢(グループなし)にも対応する
 var QUAL_MAP = [
-  ["介護技能実習評価試験", "介護技能実習評価試験"],
-  ["食品製造技能実習評価試験", "食品製造技能実習評価試験"],
-  ["機械加工技能実習評価試験", "機械加工技能実習評価試験"],
-  ["溶接技能実習評価試験", "溶接技能実習評価試験"],
-  ["建設技能実習評価試験", "建設技能実習評価試験"],
-  ["専門級（介護）", "専門級(介護)"],
-  ["専門級（食品製造）", "専門級(食品製造)"],
-  ["専門級（プラスチック成形）", "専門級(プラスチック成形)"],
-  ["専門級（溶接）", "専門級(溶接)"],
-  ["初任者研修", "初任者研修"],
-  ["実務者研修", "実務者研修"],
-  ["介護福祉士", "介護福祉士"],
-  ["認知症", "認知症介護基礎研修"],
-  ["飲食料品製造", "飲食料品製造業"],
-  ["工業製品製造", "工業製品製造業"],
-  ["外食", "外食業"]
+  ["介護技能実習評価試験", "専門級(介護)"], ["食品製造技能実習評価試験", "専門級(飲食料品製造)"],
+  ["機械加工技能実習評価試験", "専門級(工業製品製造)"], ["溶接技能実習評価試験", "専門級(工業製品製造)"],
+  ["建設技能実習評価試験", "専門級(建設)"], ["専門級（介護）", "専門級(介護)"], ["専門級（食品製造）", "専門級(飲食料品製造)"],
+  ["専門級（プラスチック成形）", "専門級(工業製品製造)"], ["専門級（溶接）", "専門級(工業製品製造)"],
+  ["介護技能評価試験", "介護技能評価試験合格"], ["介護日本語評価試験", "介護日本語評価試験合格"],
+  ["初任者研修", "初任者研修"], ["実務者研修", "実務者研修"], ["介護福祉士", "介護福祉士"], ["認知症", "認知症介護基礎研修"],
+  ["普通自動車免許", "普通自動車免許"], ["中型自動車免許", "中型自動車免許"], ["大型自動車免許", "大型自動車免許"],
+  ["第二種", "第二種運転免許"], ["フォークリフト", "フォークリフト運転技能講習"], ["玉掛け", "玉掛け技能講習"],
+  ["自動車整備士", "自動車整備士(3級以上)"], ["調理師", "調理師"], ["食品衛生責任者", "食品衛生責任者"], ["看護師", "看護師(母国)"],
+  ["飲食料品製造", "特定技能試験(飲食料品製造)"], ["工業製品製造", "特定技能試験(工業製品製造)"], ["外食", "特定技能試験(外食)"]
 ];
-
+// 選択肢の文字から分野名を探す(長い名前から順に)
+function qualFieldIn_(v) {
+  var order = SSW_FIELDS_.slice().sort(function (a, b) { return b.length - a.length; }); // 定義はこのファイルの後半
+  for (var i = 0; i < order.length; i++) if (v.indexOf(order[i]) >= 0) return order[i];
+  return "";
+}
+function mapQual_(v) {
+  v = String(v || "").trim();
+  if (!v || v.indexOf("[なし]") === 0 || v.indexOf("資格なし") >= 0) return "";
+  if (v.indexOf("[特定技能試験]") === 0) {
+    if (v.indexOf("介護日本語") >= 0) return "介護日本語評価試験合格";
+    if (v.indexOf("介護技能") >= 0) return "介護技能評価試験合格";
+    var f1 = qualFieldIn_(v);
+    return f1 ? "特定技能試験(" + f1 + ")" : "その他資格";
+  }
+  if (v.indexOf("[専門級") === 0) {
+    var f2 = qualFieldIn_(v);
+    return f2 ? "専門級(" + f2 + ")" : "その他資格";
+  }
+  for (var i = 0; i < QUAL_MAP.length; i++) if (v.indexOf(QUAL_MAP[i][0]) >= 0) return QUAL_MAP[i][1];
+  return "その他資格"; // どれにも該当しないもの(原文はメモに残る)
+}
 function mapQuals_(arr) {
   if (!arr) return [];
   var list = Array.isArray(arr) ? arr : [String(arr)];
   var out = [];
-  list.forEach(function (v) {
-    for (var i = 0; i < QUAL_MAP.length; i++) {
-      if (v.indexOf(QUAL_MAP[i][0]) >= 0) { push_(out, QUAL_MAP[i][1]); return; }
-    }
-    push_(out, "その他資格"); // どれにも該当しないもの(原文はメモに残る)
-  });
+  list.forEach(function (v) { var q = mapQual_(v); if (q) push_(out, q); });
   return out;
 }
 function push_(arr, v) { if (arr.indexOf(v) < 0) arr.push(v); }
@@ -906,11 +977,55 @@ var JOB_TYPES_ = ["介護", "介護（介護福祉士）", "介護職員（施�
   "飲食料品製造", "工業製品製造", "自動車整備", "技人国・通訳・事務", "ビルクリーニング", "建設",
   "造船・舶用工業", "航空", "宿泊", "自動車運送業（ドライバー）", "鉄道", "農業", "漁業", "外食業",
   "林業", "木材産業", "その他"];
-var JOB_QUALS_ = ["介護福祉士", "実務者研修", "初任者研修", "認知症介護基礎研修", "介護技能評価試験合格",
-  "介護日本語評価試験合格", "介護技能実習評価試験", "飲食料品製造業", "工業製品製造業", "外食業",
-  "専門級(介護)", "専門級(食品製造)", "専門級(プラスチック成形)", "専門級(溶接)", "食品製造技能実習評価試験",
-  "機械加工技能実習評価試験", "溶接技能実習評価試験", "建設技能実習評価試験", "普通自動車免許",
-  "看護師(母国)", "その他資格"];
+// ===== 資格の一覧(日本の資格 / 特定技能の評価試験 / 技能実習の専門級・随時3級) =====
+// 応募フォーム(3言語)・人材プール・求人プール・マッチング判定で共通。アプリとGASで同じ内容にすること
+var SSW_FIELDS_ = ["介護", "ビルクリーニング", "工業製品製造", "建設", "造船・舶用工業", "自動車整備", "航空", "宿泊",
+  "自動車運送業", "鉄道", "農業", "漁業", "飲食料品製造", "外食", "林業", "木材産業"];
+var SENMON_FIELDS_ = SSW_FIELDS_.filter(function (f) { return f !== "自動車運送業"; }); // 自動車運送業は技能実習の職種がない
+var QUAL_GROUPS_ = [
+  ["日本の資格", ["介護福祉士", "実務者研修", "初任者研修", "認知症介護基礎研修", "普通自動車免許", "中型自動車免許",
+    "大型自動車免許", "第二種運転免許", "フォークリフト運転技能講習", "玉掛け技能講習", "自動車整備士(3級以上)", "調理師", "食品衛生責任者"]],
+  ["特定技能の評価試験", ["介護技能評価試験合格", "介護日本語評価試験合格"].concat(
+    SSW_FIELDS_.filter(function (f) { return f !== "介護"; }).map(function (f) { return "特定技能試験(" + f + ")"; }))],
+  ["技能実習の専門級・随時3級", SENMON_FIELDS_.map(function (f) { return "専門級(" + f + ")"; })],
+  ["その他", ["看護師(母国)", "その他資格"]]
+];
+var QUALS_ = [].concat.apply([], QUAL_GROUPS_.map(function (g) { return g[1]; }));
+// 以前の資格名 → 今の資格名(保存済みのデータは読み込み時に読み替える。元の回答は人材のメモに残っている)
+var QUAL_ALIAS_ = {
+  "飲食料品製造業": "特定技能試験(飲食料品製造)", "工業製品製造業": "特定技能試験(工業製品製造)", "外食業": "特定技能試験(外食)",
+  "専門級(食品製造)": "専門級(飲食料品製造)", "専門級(プラスチック成形)": "専門級(工業製品製造)", "専門級(溶接)": "専門級(工業製品製造)",
+  "介護技能実習評価試験": "専門級(介護)", "食品製造技能実習評価試験": "専門級(飲食料品製造)",
+  "機械加工技能実習評価試験": "専門級(工業製品製造)", "溶接技能実習評価試験": "専門級(工業製品製造)", "建設技能実習評価試験": "専門級(建設)"
+};
+function normQuals_(arr) {
+  var out = [];
+  (arr || []).forEach(function (q) { q = QUAL_ALIAS_[q] || q; if (out.indexOf(q) < 0) out.push(q); });
+  return out;
+}
+// 資格 → 分野(希望分野が未回答の人は、保有資格から分野を判断する)
+var QUAL_FIELD_ = (function () {
+  var m = { "介護福祉士": "介護", "実務者研修": "介護", "初任者研修": "介護", "認知症介護基礎研修": "介護",
+    "介護技能評価試験合格": "介護", "介護日本語評価試験合格": "介護", "中型自動車免許": "ドライバー", "大型自動車免許": "ドライバー",
+    "第二種運転免許": "ドライバー", "自動車整備士(3級以上)": "自動車整備", "調理師": "外食" };
+  SSW_FIELDS_.forEach(function (f) {
+    var k = f === "自動車運送業" ? "ドライバー" : f;
+    m["特定技能試験(" + f + ")"] = k; m["専門級(" + f + ")"] = k;
+  });
+  return m;
+})();
+// 求人の必須資格を満たす資格(上位の資格・試験が免除になる資格も可)
+var QUAL_LADDER_ = (function () {
+  var m = { "初任者研修": ["初任者研修", "実務者研修", "介護福祉士"], "実務者研修": ["実務者研修", "介護福祉士"],
+    "介護技能評価試験合格": ["介護技能評価試験合格", "専門級(介護)", "介護福祉士"],
+    "介護日本語評価試験合格": ["介護日本語評価試験合格", "専門級(介護)", "介護福祉士"],
+    "普通自動車免許": ["普通自動車免許", "中型自動車免許", "大型自動車免許"], "中型自動車免許": ["中型自動車免許", "大型自動車免許"] };
+  SENMON_FIELDS_.forEach(function (f) {
+    if (f !== "介護") m["特定技能試験(" + f + ")"] = ["特定技能試験(" + f + ")", "専門級(" + f + ")"];
+  });
+  return m;
+})();
+var JOB_QUALS_ = QUALS_;
 var JOB_VISAS_ = ["特定技能1号", "特定技能2号", "介護", "技能実習", "特定活動", "永住者", "定住者",
   "日本人の配偶者等", "永住者の配偶者等", "家族滞在", "留学", "技術・人文知識・国際業務", "特定活動(EPA)", "その他"];
 
@@ -957,7 +1072,9 @@ var JOB_SYSTEM =
   "- location: 勤務地。都道府県＋市区町村まで(例: 大阪府堺市)。複数あれば「、」区切り\n" +
   "- salaryMin / salaryMax: 月給を万円の数値で(例: 230,000円→23、時給や日給しかない場合は月給換算せず null)。" +
   "上限が書かれていなければ salaryMax は null\n" +
-  "- reqQuals: 応募に必須の資格・試験だけ。歓迎・優遇の資格は入れない\n" +
+  "- reqQuals: 応募に必須の資格・試験だけ。歓迎・優遇の資格は入れない。" +
+  "特定技能の評価試験は「特定技能試験(分野)」(介護は介護技能評価試験合格・介護日本語評価試験合格)、" +
+  "技能実習2号修了・専門級・随時3級は「専門級(分野)」を選ぶ\n" +
   "- visas: 受け入れ可能と書かれている在留資格だけ。「特定技能」とだけあれば特定技能1号\n" +
   "- jpLevel: 必要な日本語能力(JLPTのN1〜N5)。「N4以上」なら N4。不問・記載なしは null\n" +
   "- night: 夜勤なし→なし、夜勤あり(回数相談可など)→あり（応相談）、夜勤が必須→必須、記載なし→null\n" +
@@ -1095,14 +1212,13 @@ function locTokens_(s) {
   return Object.keys(out);
 }
 // 分野の判定(アプリのjobField/candFieldsと同一ロジック)
-var FIELD_JOB_TYPES_ = { "介護": ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手"], "飲食料品製造": ["飲食料品製造"], "工業製品製造": ["工業製品製造"], "自動車整備": ["自動車整備"], "外食": ["外食業"], "ドライバー": ["自動車運送業（ドライバー）"], "農業": ["農業"], "漁業": ["漁業"], "建設": ["建設"], "ビルクリーニング": ["ビルクリーニング"], "宿泊": ["宿泊"], "造船・舶用工業": ["造船・舶用工業"], "航空": ["航空"], "鉄道": ["鉄道"], "林業": ["林業"], "木材産業": ["木材産業"] };
+var FIELD_JOB_TYPES_ = { "介護": ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手"], "飲食料品製造": ["飲食料品製造"], "工業製品製造": ["工業製品製造"], "自動車整備": ["自動車整備"], "外食": ["外食業"], "ドライバー": ["自動車運送業（ドライバー）"], "農業": ["農業"], "漁業": ["漁業"], "建設": ["建設"], "ビルクリーニング": ["ビルクリーニング"], "宿泊": ["宿泊"], "造船・舶用工業": ["造船・舶用工業"], "航空": ["航空"], "鉄道": ["鉄道"], "林業": ["林業"], "木材産業": ["木材産業"], "技人国": ["技人国・通訳・事務"] };
 var FIELD_WORDS_ = [
   ["介護", /介護|kaigo/i], ["飲食料品製造", /飲食料?品|食品|水産加工|inshoku|pengolahan makanan/i], ["工業製品製造", /工業製品|kougyou|manufaktur/i],
   ["自動車整備", /自動車整備|seibi/i], ["外食", /外食|gaishoku/i], ["ドライバー", /ドライバー|運送|driver/i], ["農業", /農業|pertanian|nougyo/i],
   ["漁業", /漁業|perikanan|gyogyo/i], ["建設", /建設|kensetsu|konstruksi/i], ["ビルクリーニング", /ビルクリーニング|cleaning/i], ["宿泊", /宿泊|perhotelan/i],
-  ["造船・舶用工業", /造船|舶用/], ["航空", /航空/], ["鉄道", /鉄道/], ["林業", /林業/], ["木材産業", /木材/]
+  ["造船・舶用工業", /造船|舶用/], ["航空", /航空/], ["鉄道", /鉄道/], ["林業", /林業/], ["木材産業", /木材/], ["技人国", /技人国|技術・人文|gijinkoku/i]
 ];
-var QUAL_FIELD_ = { "介護福祉士": "介護", "実務者研修": "介護", "初任者研修": "介護", "認知症介護基礎研修": "介護", "介護技能評価試験合格": "介護", "介護日本語評価試験合格": "介護", "介護技能実習評価試験": "介護", "専門級(介護)": "介護", "飲食料品製造業": "飲食料品製造", "専門級(食品製造)": "飲食料品製造", "食品製造技能実習評価試験": "飲食料品製造", "工業製品製造業": "工業製品製造", "専門級(プラスチック成形)": "工業製品製造", "専門級(溶接)": "工業製品製造", "機械加工技能実習評価試験": "工業製品製造", "溶接技能実習評価試験": "工業製品製造", "外食業": "外食", "建設技能実習評価試験": "建設" };
 function jobField_(j) {
   return Object.keys(FIELD_JOB_TYPES_).filter(function (f) { return FIELD_JOB_TYPES_[f].indexOf(j.jobType) >= 0; })[0] || "";
 }
@@ -1118,14 +1234,14 @@ function candFields_(c) {
   (c.quals || []).forEach(function (q) { if (QUAL_FIELD_[q]) push_(out, QUAL_FIELD_[q]); });
   return out;
 }
-// 介護資格の上下関係
-var QUAL_LADDER_ = { "初任者研修": ["初任者研修", "実務者研修", "介護福祉士"], "実務者研修": ["実務者研修", "介護福祉士"] };
 function hasQual_(quals, req) {
   return (QUAL_LADDER_[req] || [req]).some(function (q) { return quals.indexOf(q) >= 0; });
 }
 
 // アプリのevalMatchと同一: 判定できた項目のみでスコア算出。determined=判定できた項目数
 function matchScore_(c, j) {
+  c = Object.assign({}, c, { quals: normQuals_(c.quals) });     // 以前の資格名を今の名前に読み替え
+  j = Object.assign({}, j, { reqQuals: normQuals_(j.reqQuals) });
   var passed = 0, failed = 0;
   function judge(ok) { if (ok) passed++; else failed++; }
   var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0; judge(visaOK);
