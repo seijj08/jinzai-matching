@@ -279,6 +279,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     <div class="fgrid">
       <div class="fsec">基本情報</div>
       <div class="fitem"><label for="j_code">求人ID（新規登録で空欄なら自動で付与）</label><input type="text" id="j_code" style="width:100%"></div>
+      <div class="fitem"><label for="j_adCodes">募集コード（SNS告知・応募フォームの求人コード。複数は「、」区切り）</label><input type="text" id="j_adCodes" placeholder="例: YST260914UO" style="width:100%"></div>
       <div class="fitem"><label for="j_category">区分</label><select id="j_category" style="width:100%"><option value=""></option><option>エンド</option><option>パートナー</option></select></div>
       <div class="fitem"><label for="j_status">ステータス</label><select id="j_status" style="width:100%"></select></div>
       <div class="fitem"><label for="j_company">企業・法人名 *</label><input type="text" id="j_company" style="width:100%"></div>
@@ -443,11 +444,15 @@ function fillFromMemo(c){
   if(c.residence)c.residence=normResidence(c.residence);
   return c;
 }
-// フォームで答えた求人コードが求人プールの求人IDと一致すれば、その求人を応募元にする
+// 「なし」の書き方いろいろ(各言語)
+function isNoneAnswer(v){return /^(?:なし|無し|ない|ない場合|tidak\s*ada|belum\s*ada|không(?:\s*có)?|none|no|-|ー|0|０|1|１|မရှိ(?:ပါ)?)$/i.test(String(v||"").trim());}
+// コード文字列を1つずつに分ける(大文字・空白区切り)
+function codeTokens(s){if(isNoneAnswer(s))return [];return String(s||"").toUpperCase().split(/[\s,、，\/／]+/).filter(x=>x&&!isNoneAnswer(x));}
+// フォームで答えた求人コードが、求人プールの求人ID か 募集コード と一致すれば、その求人を応募元にする
 function linkAppliedJob(c){
-  const code=(c.appliedJobCode||"").trim().toUpperCase();
-  if(!c.sourceJob&&code&&code!=="なし"){
-    const j=DB.jobs.find(x=>(x.jobCode||"").toUpperCase()===code);
+  const codes=codeTokens(c.appliedJobCode);
+  if(!c.sourceJob&&codes.length){
+    const j=DB.jobs.find(x=>[x.jobCode,...codeTokens(x.adCodes)].map(v=>String(v||"").toUpperCase()).some(v=>v&&codes.includes(v)));
     if(j)c.sourceJob=j.id;
   }
   return c;
@@ -723,7 +728,7 @@ function renderCands(){
   const sb2={"未マッチ":"b-amber","選考中":"b-blue","マッチ済":"b-green","辞退":"b-red","不採用":"b-red"};
   document.getElementById("candBody").innerHTML=list.length?list.map(c=>`<tr>
     <td style="white-space:nowrap">${fmtDate(c.createdAt)}</td>
-    <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.residence?` / ${esc(c.residence)}在住`:""}${c.expYears?` / 経験${c.expYears}年`:""}${c.appliedJobCode&&c.appliedJobCode!=="なし"?`<br>応募: ${esc(c.appliedJobCode)}`:""}</span></td>
+    <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.residence?` / ${esc(c.residence)}在住`:""}${c.expYears?` / 経験${c.expYears}年`:""}${codeTokens(c.appliedJobCode).length?`<br>応募: ${esc(c.appliedJobCode)}${c.sourceJob?"":' <span title="この募集コードの求人がまだ求人プールにありません">（求人未登録）</span>'}`:""}</span></td>
     <td><span class="badge b-teal">${esc(c.visa||"-")}</span>${c.visaExpiry?`<br><span class="small">期限: ${esc(c.visaExpiry)}</span>`:""}</td>
     <td>${esc(c.jpLevel||"-")}</td>
     <td>${qualBadges(c.quals)}</td>
@@ -884,7 +889,7 @@ function renderJobs(){
     const open=openJobRows.has(j.id),url=safeUrl(j.sourceUrl);
     const txt=n=>{const v=esc(sheetVal(j,n));return v?`<div class="clamp" title="${v}">${v}</div>`:"-";};
     return `<tr>
-    <td><b>${esc(j.jobCode||"-")}</b><br><span class="small">${esc(j.category||"")}</span></td>
+    <td><b>${esc(j.jobCode||"-")}</b><br><span class="small">${esc(j.category||"")}</span>${j.adCodes?`<div class="small">募集: ${esc(j.adCodes)}</div>`:""}${(()=>{const n=DB.cands.filter(c=>c.sourceJob===j.id).length;return n?`<div class="small"><b>応募 ${n}名</b></div>`:"";})()}</td>
     <td><span class="badge ${JOB_STATUS_BADGE[j.status]||"b-gray"}">${esc(j.status||"-")}</span></td>
     <td><b>${esc(j.company)}</b><br>${esc(j.jobType||"-")}${j.title&&j.title!==j.jobType?`<div class="small">${esc(j.title)}</div>`:""}
       <div style="margin-top:3px">${(j.visas||[]).map(x=>`<span class="badge b-teal">${esc(VISA_LABEL[x]||x)}</span>`).join(" ")||'<span class="small">在留資格の制限なし</span>'}</div>${url?`<a href="${esc(url)}" target="_blank" rel="noopener" class="small">📎 元データ</a>`:""}</td>
@@ -1056,7 +1061,7 @@ async function markJobChecked(id){
   renderAll();toast("募集状況を確認済にしました");
 }
 let editJobId=null;
-const JOB_TEXT_FIELDS={j_code:"jobCode",j_category:"category",j_area:"area",j_target:"target",j_requirement:"requirement",j_salaryNote:"salaryNote",j_housing:"housing",j_workHours:"workHours",j_sales:"sales",j_cs:"cs",j_candCount:"candCount",j_offerCount:"offerCount",j_sns:"sns",j_appeal:"appeal",j_progress:"progress",j_source:"source"};
+const JOB_TEXT_FIELDS={j_code:"jobCode",j_adCodes:"adCodes",j_category:"category",j_area:"area",j_target:"target",j_requirement:"requirement",j_salaryNote:"salaryNote",j_housing:"housing",j_workHours:"workHours",j_sales:"sales",j_cs:"cs",j_candCount:"candCount",j_offerCount:"offerCount",j_sns:"sns",j_appeal:"appeal",j_progress:"progress",j_source:"source"};
 function openJobModal(id){
   editJobId=id||null;
   document.getElementById("jobModalTitle").textContent=id?"求人を編集":"求人を登録";
