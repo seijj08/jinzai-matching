@@ -602,6 +602,13 @@ function testSupabaseConnection() {
 function doPost(e) {
   var body = {};
   try { body = JSON.parse(e.postData.contents); } catch (err) {}
+  // アプリにログイン中の人からの依頼だけ受け付ける(URLを知っているだけの第三者は拒否)
+  if (!verifyAppUser_(body.token)) return jsonOut_({ ok: false, status: 401, error: "アプリにログインし直してください" });
+  // 求人票の原本をDropboxに保存
+  if (body.action === "dropboxUpload") {
+    try { return jsonOut_(dropboxUpload_(body.name, body.data)); }
+    catch (err) { Logger.log("Dropbox保存エラー: " + err); return jsonOut_({ ok: false, error: String(err.message || err) }); }
+  }
   // 求人票のAI解析リクエスト
   if (body.action === "parse") {
     return jsonOut_(parseJobWithAI_(body));
@@ -611,6 +618,130 @@ function doPost(e) {
   var code = sendChatwork_(msg);
   return jsonOut_({ status: code });
 }
+// アプリのログイン情報(Supabaseのアクセストークン)が有効か確認
+function verifyAppUser_(token) {
+  if (!token) return false;
+  var res = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + "/auth/v1/user", {
+    headers: { apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + token },
+    muteHttpExceptions: true
+  });
+  return res.getResponseCode() === 200;
+}
+
+// =====================================================================
+// Dropbox連携(求人票の原本を、会社のチーム用Dropboxの求人票フォルダに保存)
+// スクリプトプロパティ: DROPBOX_APP_KEY / DROPBOX_APP_SECRET / DROPBOX_FOLDER(例: /求人票)
+//   → dropboxStep1_showAuthUrl → DROPBOX_AUTH_CODE を追加 → dropboxStep2_connect → dropboxStep3_test
+// =====================================================================
+function dropboxStep1_showAuthUrl() {
+  var key = cred_("DROPBOX_APP_KEY");
+  Logger.log("下のURLをブラウザで開き、会社のDropboxアカウントで「許可」→ 表示されたコードを、スクリプトプロパティ DROPBOX_AUTH_CODE に貼ってください。\n" +
+    "https://www.dropbox.com/oauth2/authorize?client_id=" + encodeURIComponent(key) + "&response_type=code&token_access_type=offline");
+}
+function dropboxStep2_connect() {
+  var props = PropertiesService.getScriptProperties();
+  var res = UrlFetchApp.fetch("https://api.dropboxapi.com/oauth2/token", {
+    method: "post",
+    payload: { code: cred_("DROPBOX_AUTH_CODE"), grant_type: "authorization_code", client_id: cred_("DROPBOX_APP_KEY"), client_secret: cred_("DROPBOX_APP_SECRET") },
+    muteHttpExceptions: true
+  });
+  var j = JSON.parse(res.getContentText() || "{}");
+  if (!j.refresh_token) throw new Error("接続に失敗しました(コードは1回しか使えません。Step1からやり直してください): " + res.getContentText().slice(0, 300));
+  props.setProperty("DROPBOX_REFRESH_TOKEN", j.refresh_token);
+  props.deleteProperty("DROPBOX_AUTH_CODE");
+  CacheService.getScriptCache().remove("dbx_token");
+  Logger.log("✅ Dropboxに接続しました。続けて dropboxStep3_test を実行してください。");
+}
+// 接続確認(書き込みはしない): 保存先フォルダの中身の件数を表示。フォルダ未設定ならトップのフォルダ名を一覧表示
+function dropboxStep3_test() {
+  var folder = prop_("DROPBOX_FOLDER");
+  var r = dropboxApi_("files/list_folder", { path: folder || "", limit: 200 });
+  if (!folder) {
+    Logger.log("DROPBOX_FOLDER が未設定です。トップにあるフォルダ:\n" +
+      r.entries.filter(function (x) { return x[".tag"] === "folder"; }).map(function (x) { return "  " + x.path_display; }).join("\n") +
+      "\n保存先を DROPBOX_FOLDER に「/フォルダ名」の形で設定してください。");
+    return;
+  }
+  Logger.log("✅ 保存先フォルダ " + folder + " を確認しました(ファイル・フォルダ " + r.entries.length + (r.has_more ? "件以上" : "件") + ")");
+}
+// アクセストークン(4時間有効)を発行してキャッシュ
+function dropboxToken_() {
+  var cache = CacheService.getScriptCache();
+  var t = cache.get("dbx_token");
+  if (t) return t;
+  var res = UrlFetchApp.fetch("https://api.dropboxapi.com/oauth2/token", {
+    method: "post",
+    payload: { grant_type: "refresh_token", refresh_token: cred_("DROPBOX_REFRESH_TOKEN"), client_id: cred_("DROPBOX_APP_KEY"), client_secret: cred_("DROPBOX_APP_SECRET") },
+    muteHttpExceptions: true
+  });
+  var j = JSON.parse(res.getContentText() || "{}");
+  if (!j.access_token) throw new Error("Dropboxの認証に失敗しました(" + res.getResponseCode() + ")。dropboxStep1からやり直してください。");
+  cache.put("dbx_token", j.access_token, Math.min(3 * 3600, (j.expires_in || 14400) - 600));
+  return j.access_token;
+}
+// チーム用Dropboxでは、チームフォルダを含むルートを基準にする
+function dropboxPathRoot_() {
+  var cache = CacheService.getScriptCache();
+  var v = cache.get("dbx_root");
+  if (v !== null) return v;
+  var res = UrlFetchApp.fetch("https://api.dropboxapi.com/2/users/get_current_account", {
+    method: "post", headers: { Authorization: "Bearer " + dropboxToken_() }, muteHttpExceptions: true
+  });
+  var info = (JSON.parse(res.getContentText() || "{}").root_info) || {};
+  v = info.root_namespace_id && info.root_namespace_id !== info.home_namespace_id
+    ? JSON.stringify({ ".tag": "root", "root": info.root_namespace_id }) : "";
+  cache.put("dbx_root", v, 21600);
+  return v;
+}
+function dropboxHeaders_(extra) {
+  var h = { Authorization: "Bearer " + dropboxToken_() };
+  var root = dropboxPathRoot_();
+  if (root) h["Dropbox-API-Path-Root"] = root;
+  for (var k in (extra || {})) h[k] = extra[k];
+  return h;
+}
+function dropboxApi_(endpoint, args) {
+  var res = UrlFetchApp.fetch("https://api.dropboxapi.com/2/" + endpoint, {
+    method: "post", contentType: "application/json", headers: dropboxHeaders_(), payload: JSON.stringify(args), muteHttpExceptions: true
+  });
+  var text = res.getContentText();
+  if (res.getResponseCode() !== 200) {
+    var err = new Error("Dropbox " + endpoint + " " + res.getResponseCode() + ": " + text.slice(0, 300));
+    err.body = text;
+    throw err;
+  }
+  return JSON.parse(text);
+}
+// Dropbox-API-Arg ヘッダーには日本語をそのまま書けないため \uXXXX 形式にする
+function asciiJson_(obj) {
+  return JSON.stringify(obj).replace(/[\u007f-\uffff]/g, function (c) { return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4); });
+}
+function dropboxUpload_(name, base64) {
+  var folder = prop_("DROPBOX_FOLDER");
+  if (!folder) throw new Error("保存先フォルダ(DROPBOX_FOLDER)が未設定です");
+  name = s_(name).replace(/[\\\/]/g, "／") || ("求人票_" + Utilities.formatDate(new Date(), "Asia/Tokyo", "yyyyMMdd_HHmmss") + ".pdf");
+  var res = UrlFetchApp.fetch("https://content.dropboxapi.com/2/files/upload", {
+    method: "post",
+    contentType: "application/octet-stream",
+    headers: dropboxHeaders_({ "Dropbox-API-Arg": asciiJson_({ path: folder.replace(/\/+$/, "") + "/" + name, mode: "add", autorename: true }) }),
+    payload: Utilities.base64Decode(base64),
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error("Dropboxへの保存に失敗しました(" + res.getResponseCode() + "): " + res.getContentText().slice(0, 200));
+  var path = JSON.parse(res.getContentText()).path_display;
+  var url;
+  try {
+    url = dropboxApi_("sharing/create_shared_link_with_settings", { path: path }).url;
+  } catch (e) {
+    // 既にリンクがある場合はそれを使う
+    var m = (e.body || "").match(/"url":\s*"([^"]+)"/);
+    if (!m) throw e;
+    url = m[1];
+  }
+  Logger.log("📁 Dropboxに保存: " + path);
+  return { ok: true, url: url, path: path };
+}
+
 function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
