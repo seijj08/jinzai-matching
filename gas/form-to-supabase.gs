@@ -216,7 +216,11 @@ var FORM_FIELD_CHOICES = [
   "飲食料品製造 (Inshoku ryoushin seizou/PM)", "外食 (Gaishoku)", "林業 (Ringyou)", "木材産業 (Mokuzai Sangyou)",
   "技人国：通訳・事務・技術職 (Gijinkoku)"
 ];
-// 3フォームの「習得資格」「就職希望」の選択肢を最新にする(何度実行してもよい。過去の回答は消えない)
+var FORM_VISA_CHOICES = [
+  "技能実習生 （Ginou Jisshusei）", "特定技能1号 （Tokutei Ginou 1)", "特定技能２号 (Tokutei Ginou 2)",
+  "特定活動 (Tokutei Katsudou)", "留学生 (Ryuugakusei)", "技術・人文知識・国際業務 (Gijinkoku)"
+];
+// 3フォームの「習得資格」「就職希望」「在留資格」の選択肢を最新にする(何度実行してもよい。過去の回答は消えない)
 function updateQualFieldChoices() {
   var ids = [CONFIG.FORM_ID_INDONESIA, prop_("FORM_MY"), prop_("FORM_VI")];
   ids.forEach(function (id) {
@@ -224,14 +228,14 @@ function updateQualFieldChoices() {
     var form = FormApp.openById(id), done = [];
     form.getItems().forEach(function (item) {
       var key = detectKey_(item.getTitle());
-      if (key !== "quals" && key !== "field") return;
-      var choices = key === "quals" ? FORM_QUAL_CHOICES : FORM_FIELD_CHOICES;
+      var choices = { quals: FORM_QUAL_CHOICES, field: FORM_FIELD_CHOICES, visa: FORM_VISA_CHOICES }[key];
+      if (!choices) return;
       if (item.getType() === FormApp.ItemType.CHECKBOX) {
         item.asCheckboxItem().setChoiceValues(choices).showOtherOption(true);
       } else if (item.getType() === FormApp.ItemType.MULTIPLE_CHOICE) {
         item.asMultipleChoiceItem().setChoiceValues(choices).showOtherOption(true);
       } else return;
-      done.push(key === "quals" ? "習得資格(" + choices.length + "件)" : "就職希望(" + choices.length + "件)");
+      done.push({ quals: "習得資格", field: "就職希望", visa: "在留資格" }[key] + "(" + choices.length + "件)");
     });
     Logger.log("✅ " + form.getTitle() + ": " + (done.join("・") || "対象の質問が見つかりません"));
   });
@@ -497,6 +501,15 @@ function buildCandidate_(a, formTitle, createdAtIso) {
     night: mapNight_(a.night),
     phone: s_(a.phoneJP) || s_(a.phoneWA),
     email: "",
+    phoneLocal: s_(a.phoneWA),
+    residence: mapResidence_(a.domisili),
+    arrivalDate: s_(a.arrival),
+    address: s_(a.address),
+    currentJob: s_(a.currentJob),
+    currentCompany: s_(a.company),
+    visaRemain: s_(a.visaRemain),
+    appliedJobCode: s_(a.jobCode),
+    consent: mapConsent_(a.consent),
     status: "未マッチ",
     sourceJob: "",
     memo: memo.join("\n"),
@@ -511,6 +524,17 @@ function mapNationality_(v) {
   if (v.indexOf("ミャンマー") >= 0 || v.indexOf("Myanmar") >= 0) return "ミャンマー";
   if (v.indexOf("ベトナム") >= 0 || v.indexOf("Việt Nam") >= 0 || v.indexOf("Vietnam") >= 0) return "ベトナム";
   return v; // その他は原文のまま
+}
+
+// 居住国の回答(各言語)を日本語に(アプリの normResidence と同じ)
+function mapResidence_(v) {
+  v = s_(v);
+  if (!v) return "";
+  if (/日本|Jepang|Japan|Nhật|ဂျပန်/i.test(v)) return "日本";
+  if (/インドネシア|Indonesia/i.test(v)) return "インドネシア";
+  if (/ミャンマー|Myanmar|မြန်မာ/i.test(v)) return "ミャンマー";
+  if (/ベトナム|Việt|Vietnam/i.test(v)) return "ベトナム";
+  return v;
 }
 
 function mapGender_(v) {
@@ -529,6 +553,12 @@ function mapVisa_(v) {
   if (v.indexOf("特定技能2") >= 0 || v.indexOf("特定技能２") >= 0) return "特定技能2号";
   if (v.indexOf("特定活動") >= 0) return "特定活動";
   if (v.indexOf("留学") >= 0) return "留学";
+  if (v.indexOf("技術・人文") >= 0 || v.indexOf("技人国") >= 0 || /gijinkoku/i.test(v)) return "技術・人文知識・国際業務";
+  if (v.indexOf("永住者の配偶者") >= 0) return "永住者の配偶者等";
+  if (v.indexOf("日本人の配偶者") >= 0) return "日本人の配偶者等";
+  if (v.indexOf("永住") >= 0) return "永住者";
+  if (v.indexOf("定住") >= 0) return "定住者";
+  if (v.indexOf("家族滞在") >= 0) return "家族滞在";
   return "その他"; // 不明なもの(原文はメモに残る)
 }
 

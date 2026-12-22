@@ -153,7 +153,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 <section id="view-cand" style="display:none">
   <div class="toolbar">
     <div class="filters">
-      <input type="text" id="cSearch" placeholder="氏名・国籍で検索" oninput="renderCands()">
+      <input type="text" id="cSearch" placeholder="氏名・国籍・電話・求人IDで検索" oninput="renderCands()">
       <select id="cFilterStatus" onchange="renderCands()"><option value="">全ステータス</option><option>未マッチ</option><option>選考中</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select>
       <select id="cFilterVisa" onchange="renderCands()"><option value="">全在留資格</option></select>
       <select id="cFilterQual" onchange="renderCands()"><option value="">全資格</option></select>
@@ -239,6 +239,15 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <div class="fitem"><label>夜勤</label><select id="f_night" style="width:100%"><option>応相談</option><option>可</option><option>不可</option></select></div>
       <div class="fitem"><label>電話</label><input type="text" id="f_phone" style="width:100%"></div>
       <div class="fitem"><label>メール</label><input type="email" id="f_email" style="width:100%"></div>
+      <div class="fitem"><label for="f_phoneLocal">現地携帯・WhatsApp</label><input type="text" id="f_phoneLocal" style="width:100%"></div>
+      <div class="fitem"><label for="f_residence">現在の居住国</label><select id="f_residence" style="width:100%"><option value=""></option><option>日本</option><option>インドネシア</option><option>ミャンマー</option><option>ベトナム</option><option>その他</option></select></div>
+      <div class="fitem"><label for="f_arrival">初めて来日した日</label><input type="text" id="f_arrival" placeholder="例: 2023-05-10" style="width:100%"></div>
+      <div class="fitem wide"><label for="f_address">現住所</label><input type="text" id="f_address" style="width:100%"></div>
+      <div class="fitem"><label for="f_currentJob">現在の仕事</label><input type="text" id="f_currentJob" style="width:100%"></div>
+      <div class="fitem"><label for="f_currentCompany">現在の勤務先</label><input type="text" id="f_currentCompany" style="width:100%"></div>
+      <div class="fitem"><label for="f_visaRemain">特定技能の残り期間</label><input type="text" id="f_visaRemain" placeholder="例: 3年" style="width:100%"></div>
+      <div class="fitem"><label for="f_appliedCode">応募した求人ID（フォームの求人コード）</label><input type="text" id="f_appliedCode" placeholder="例: CS-003" style="width:100%"></div>
+      <div class="fitem"><label for="f_consent">個人情報提供への同意</label><select id="f_consent" style="width:100%"><option value="">未確認</option><option>同意する</option><option>同意しない</option></select></div>
       <div class="fitem"><label>ステータス</label><select id="f_status" style="width:100%"><option>未マッチ</option><option>選考中</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select></div>
       <div class="fitem"><label>応募元求人（流入元）</label><select id="f_source" style="width:100%"><option value="">なし</option></select></div>
       <div class="fitem wide"><label>メモ</label><textarea id="f_memo"></textarea></div>
@@ -407,8 +416,41 @@ let DB={cands:[],jobs:[]};
 async function loadAll(){
   const [c,j]=await Promise.all([sb.from("gm_cands").select("data"),sb.from("gm_jobs").select("data")]);
   if(c.error||j.error){toast("データ取得エラー: "+(c.error||j.error).message);return;}
-  DB.cands=c.data.map(r=>({...r.data,quals:normQuals(r.data.quals)}));
   DB.jobs=j.data.map(r=>({...r.data,jobType:normJobType(r.data.jobType),reqQuals:normQuals(r.data.reqQuals)}));
+  DB.cands=c.data.map(r=>linkAppliedJob(fillFromMemo({...r.data,quals:normQuals(r.data.quals)})));
+}
+// 応募フォームの項目のうち、人材プールで専用の欄を持つもの [入力欄id, 項目名, メモの見出し(以前の登録分)]
+const CAND_EXTRA=[["f_phoneLocal","phoneLocal","WhatsApp/現地携帯"],["f_residence","residence","居住地"],["f_arrival","arrivalDate","来日時期"],
+  ["f_address","address","現住所"],["f_currentJob","currentJob","現在の仕事"],["f_currentCompany","currentCompany","会社名"],
+  ["f_visaRemain","visaRemain","残り在留期限"],["f_appliedCode","appliedJobCode","求人コード"],["f_consent","consent","個人情報提供への同意"]];
+// 居住国の回答(各言語)を日本語に
+function normResidence(v){
+  v=String(v||"").trim();if(!v)return "";
+  if(/日本|Jepang|Japan|Nhật|ဂျပန်/i.test(v))return "日本";
+  if(/インドネシア|Indonesia/i.test(v))return "インドネシア";
+  if(/ミャンマー|Myanmar|မြန်မာ/i.test(v))return "ミャンマー";
+  if(/ベトナム|Việt|Vietnam/i.test(v))return "ベトナム";
+  return v;
+}
+// 以前フォームから登録された人は、これらの値がメモにだけ入っている → 空欄ならメモから読む(保存すると欄に入る)
+function fillFromMemo(c){
+  const memo=c.memo||"";
+  CAND_EXTRA.forEach(([,k,label])=>{
+    if(c[k])return;
+    const m=memo.match(new RegExp("^"+label.replace(/[.*+?^${}()|[\]\\/]/g,"\\$&")+": (.*)$","m"));
+    if(m)c[k]=m[1].trim();
+  });
+  if(c.residence)c.residence=normResidence(c.residence);
+  return c;
+}
+// フォームで答えた求人コードが求人プールの求人IDと一致すれば、その求人を応募元にする
+function linkAppliedJob(c){
+  const code=(c.appliedJobCode||"").trim().toUpperCase();
+  if(!c.sourceJob&&code&&code!=="なし"){
+    const j=DB.jobs.find(x=>(x.jobCode||"").toUpperCase()===code);
+    if(j)c.sourceJob=j.id;
+  }
+  return c;
 }
 async function upsertRow(table,obj){
   const {error}=await sb.from(table).upsert({id:obj.id,data:obj,updated_at:new Date().toISOString()});
@@ -673,7 +715,7 @@ function renderCands(){
   const fv=document.getElementById("cFilterVisa").value;
   const fq=document.getElementById("cFilterQual").value;
   const list=DB.cands.filter(c=>
-    (!q||(c.name+c.kana+c.nationality).toLowerCase().includes(q))&&
+    (!q||[c.name,c.kana,c.nationality,c.phone,c.phoneLocal,c.appliedJobCode,c.currentCompany].join(" ").toLowerCase().includes(q))&&
     (!fs||c.status===fs)&&(!fv||c.visa===fv)&&(!fq||(c.quals||[]).includes(fq)))
     .sort((a,b)=>{const r=(a.createdAt||"").localeCompare(b.createdAt||"");return candSortDir==="desc"?-r:r;});
   const th=document.getElementById("thCreated");
@@ -681,7 +723,7 @@ function renderCands(){
   const sb2={"未マッチ":"b-amber","選考中":"b-blue","マッチ済":"b-green","辞退":"b-red","不採用":"b-red"};
   document.getElementById("candBody").innerHTML=list.length?list.map(c=>`<tr>
     <td style="white-space:nowrap">${fmtDate(c.createdAt)}</td>
-    <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.expYears?` / 経験${c.expYears}年`:""}</span></td>
+    <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.residence?` / ${esc(c.residence)}在住`:""}${c.expYears?` / 経験${c.expYears}年`:""}${c.appliedJobCode&&c.appliedJobCode!=="なし"?`<br>応募: ${esc(c.appliedJobCode)}`:""}</span></td>
     <td><span class="badge b-teal">${esc(c.visa||"-")}</span>${c.visaExpiry?`<br><span class="small">期限: ${esc(c.visaExpiry)}</span>`:""}</td>
     <td>${esc(c.jpLevel||"-")}</td>
     <td>${qualBadges(c.quals)}</td>
@@ -720,6 +762,7 @@ function openCandModal(id){
   setV("f_gender",c.gender);setV("f_visa",c.visa);setV("f_visaExpiry",c.visaExpiry);setV("f_jp",c.jpLevel);
   setV("f_exp",c.expYears);setV("f_loc",c.desiredLoc);setV("f_salary",c.desiredSalary);setV("f_night",c.night||"応相談");
   setV("f_phone",c.phone);setV("f_email",c.email);setV("f_status",c.status||"未マッチ");setV("f_source",c.sourceJob);setV("f_memo",c.memo);
+  CAND_EXTRA.forEach(([el,k])=>setV(el,c[k]));
   const fields=desiredFields(c);
   document.querySelectorAll("#f_fields input").forEach(i=>i.checked=fields.includes(i.value));
   document.querySelectorAll("#f_quals input").forEach(i=>i.checked=(c.quals||[]).includes(i.value));
@@ -767,6 +810,7 @@ async function saveCand(){
     quals:[...document.querySelectorAll("#f_quals input:checked")].map(i=>i.value),
     expYears:gV("f_exp"),desiredLoc:gV("f_loc"),desiredSalary:Number(gV("f_salary"))||null,night:gV("f_night"),
     phone:gV("f_phone"),email:gV("f_email"),status:gV("f_status"),sourceJob:gV("f_source"),memo:gV("f_memo"),
+    ...Object.fromEntries(CAND_EXTRA.map(([el,k])=>[k,gV(el)])),
     createdAt:editCandId?(DB.cands.find(x=>x.id===editCandId)||{}).createdAt:new Date().toISOString()
   };
   if(!await upsertRow("gm_cands",c))return;
