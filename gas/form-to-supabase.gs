@@ -648,12 +648,14 @@ function dropboxStep2_connect() {
     payload: { code: cred_("DROPBOX_AUTH_CODE"), grant_type: "authorization_code", client_id: cred_("DROPBOX_APP_KEY"), client_secret: cred_("DROPBOX_APP_SECRET") },
     muteHttpExceptions: true
   });
-  var j = JSON.parse(res.getContentText() || "{}");
+  var j = {};
+  try { j = JSON.parse(res.getContentText() || "{}"); } catch (e) {}
   if (!j.refresh_token) throw new Error("接続に失敗しました(コードは1回しか使えません。Step1からやり直してください): " + res.getContentText().slice(0, 300));
   props.setProperty("DROPBOX_REFRESH_TOKEN", j.refresh_token);
   props.deleteProperty("DROPBOX_AUTH_CODE");
   CacheService.getScriptCache().remove("dbx_token");
-  Logger.log("✅ Dropboxに接続しました。続けて dropboxStep3_test を実行してください。");
+  Logger.log("✅ Dropboxに接続しました。続けて dropboxStep3_test を実行してください。\n" +
+    "※この後スクリプトプロパティを編集するときは、設定ページを開き直してから(古い画面のまま保存すると接続情報が消えます)");
 }
 // 接続確認(書き込みはしない): 保存先フォルダの中身の件数を表示。フォルダ未設定ならトップのフォルダ名を一覧表示
 // 保存先フォルダ。DropboxのページのURL(https://www.dropbox.com/home/...)を貼っても読み取る
@@ -692,8 +694,9 @@ function dropboxToken_() {
     payload: { grant_type: "refresh_token", refresh_token: cred_("DROPBOX_REFRESH_TOKEN"), client_id: cred_("DROPBOX_APP_KEY"), client_secret: cred_("DROPBOX_APP_SECRET") },
     muteHttpExceptions: true
   });
-  var j = JSON.parse(res.getContentText() || "{}");
-  if (!j.access_token) throw new Error("Dropboxの認証に失敗しました(" + res.getResponseCode() + ")。dropboxStep1からやり直してください。");
+  var j = {};
+  try { j = JSON.parse(res.getContentText() || "{}"); } catch (e) {}
+  if (!j.access_token) throw new Error("Dropboxとの接続が切れています(" + res.getResponseCode() + ")。管理者がApps Scriptで dropboxStep1 から接続し直してください。" + (prop_("DROPBOX_REFRESH_TOKEN") ? "" : "(DROPBOX_REFRESH_TOKEN がありません)"));
   cache.put("dbx_token", j.access_token, Math.min(3 * 3600, (j.expires_in || 14400) - 600));
   return j.access_token;
 }
