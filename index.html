@@ -267,7 +267,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     </div>
     <div class="fgrid">
       <div class="fsec">基本情報</div>
-      <div class="fitem"><label for="j_code">求人ID（管理表の番号。例: CS-024）</label><input type="text" id="j_code" style="width:100%"></div>
+      <div class="fitem"><label for="j_code">求人ID（新規登録で空欄なら自動で付与）</label><input type="text" id="j_code" style="width:100%"></div>
       <div class="fitem"><label for="j_category">区分</label><select id="j_category" style="width:100%"><option value=""></option><option>エンド</option><option>パートナー</option></select></div>
       <div class="fitem"><label for="j_status">ステータス</label><select id="j_status" style="width:100%"></select></div>
       <div class="fitem"><label for="j_company">企業・法人名 *</label><input type="text" id="j_company" style="width:100%"></div>
@@ -972,12 +972,27 @@ function openJobModal(id){
   setV("j_salMin",j.salaryMin);setV("j_salMax",j.salaryMax);setV("j_jp",j.jpLevel);setV("j_night",id?(j.night??"なし"):"");
   setV("j_head",j.headcount||1);setV("j_status",j.status||"募集中");setV("j_url",j.sourceUrl);setV("j_memo",j.memo);
   Object.entries(JOB_TEXT_FIELDS).forEach(([el,k])=>setV(el,j[k]));
+  document.getElementById("j_code").placeholder=id?"":"空欄なら "+nextJobCode()+" を自動で付与";
   document.querySelectorAll("#j_quals input").forEach(i=>i.checked=(j.reqQuals||[]).includes(i.value));
   document.querySelectorAll("#j_visas input").forEach(i=>i.checked=(j.visas||[]).includes(i.value));
   document.getElementById("jobModal").classList.add("open");
 }
+// 次の求人ID: CS-番号の最大値+1(CS部の求人一覧と同じ連番)
+function nextJobCode(){
+  const max=DB.jobs.reduce((m,x)=>{const r=/^CS-(\d+)$/.exec(x.jobCode||"");return r?Math.max(m,Number(r[1])):m;},0);
+  return "CS-"+String(max+1).padStart(3,"0");
+}
+let savingJob=false;
 async function saveJob(){
+  if(savingJob)return; // 保存中の二度押しで同じ求人が重複登録されるのを防ぐ
+  const btn=document.querySelector('#jobModal button[onclick="saveJob()"]');
+  savingJob=true;if(btn){btn.disabled=true;btn.textContent="保存中...";}
+  try{await saveJobInner();}
+  finally{savingJob=false;if(btn){btn.disabled=false;btn.textContent="保存";}}
+}
+async function saveJobInner(){
   if(!gV("j_company")){toast("企業・法人名は必須です");return;}
+  if(!editJobId&&!gV("j_code"))setV("j_code",nextJobCode());
   const code=gV("j_code");
   if(code&&!/^[A-Za-z0-9_-]+$/.test(code)){toast("求人IDは半角の英数字とハイフンで入力してください");return;}
   if(code&&DB.jobs.some(x=>x.jobCode===code&&x.id!==editJobId)){toast(`求人ID ${code} は別の求人で使われています`);return;}

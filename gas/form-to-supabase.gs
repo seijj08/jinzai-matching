@@ -755,10 +755,13 @@ function dropboxUpload_(name, base64) {
   try {
     url = dropboxApi_("sharing/create_shared_link_with_settings", { path: path }).url;
   } catch (e) {
-    // 既にリンクがある場合はそれを使う
-    var m = (e.body || "").match(/"url":\s*"([^"]+)"/);
-    if (!m) throw e;
-    url = m[1];
+    // 既にリンクがある場合(同じ内容のファイルを再保存したときなど)はそれを使う
+    try { url = JSON.parse(e.body).error.shared_link_already_exists.metadata.url; } catch (e2) {}
+    if (!url) {
+      var m = (e.body || "").match(/"url":\s*"((?:[^"\\]|\\.)+)"/);
+      if (!m) throw e;
+      url = JSON.parse('"' + m[1] + '"'); // \u0026 などのエスケープを戻す
+    }
   }
   Logger.log("📁 Dropboxに保存: " + path);
   return { ok: true, url: url, path: path };
