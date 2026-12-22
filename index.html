@@ -1010,8 +1010,21 @@ async function saveJob(){
     updatedOn:fmtDate(new Date())
   };
   if(!await upsertRow("gm_jobs",j))return;
+  const isNew=!editJobId;
   if(editJobId){DB.jobs=DB.jobs.map(x=>x.id===editJobId?j:x);}else{DB.jobs.push(j);}
   closeModal("jobModal");renderAll();toast("求人を保存しました");
+  if(isNew)notifyNewJob(j);
+}
+// 新しく登録した求人をChatworkに投稿(概要と求人票のDropboxリンク)。編集では投稿しない
+async function notifyNewJob(j){
+  if(!NOTIFY_URL)return;
+  const job={};
+  ["title","company","jobCode","jobType","location","salaryMin","salaryMax","visas","jpLevel","night","headcount","status","sourceUrl"].forEach(k=>job[k]=j[k]);
+  try{
+    const r=await postGas({action:"newJob",job},true);
+    if(r&&r.ok)toast("Chatworkに新着求人を投稿しました");
+    else console.warn("新着求人の投稿に失敗:",r&&r.error);
+  }catch(e){console.warn("新着求人の投稿エラー:",e);}
 }
 async function delJob(id){
   if(!confirm("この求人を削除しますか？"))return;
@@ -1147,13 +1160,15 @@ async function parseJobPDF(file){
   st.textContent="読み取り中...";
   try{
     const text=await extractPdfText(file);
-    let images=null;
-    if(!text.trim()){
+    let images=null,pdf=null;
+    if(file.size<=AI_PDF_MAX_MB*1024*1024){
+      pdf=await fileToBase64(file); // Claudeには原本PDFをそのまま渡す(表・画像・スキャンも読める)
+    }else if(!text.trim()){
       st.textContent="画像PDFのため紙面を画像化しています...";
       images=await jobPdfToImages(file);
     }
-    st.textContent="🤖 AIで解析中...（10秒ほどかかります）";
-    const d=await aiParseJob(text,images);
+    st.textContent="🤖 Claudeで求人票を読み取り中...（20〜40秒ほどかかります）";
+    const d=await aiParseJob(text,images,pdf);
     if(d){applyAIJob(d,st);return;}
     if(!text.trim()){st.textContent="⚠ AI解析ができませんでした（スキャン画像PDF）。手入力をお願いします。";return;}
     applyJobExtracted(text,st); // AI不可時は従来のキーワード抽出にフォールバック
@@ -1182,11 +1197,12 @@ async function uploadJobFileToDropbox(file,code,company){
   if(!res||!res.ok)throw new Error((res&&res.error)||"応答がありません");
   return res.url;
 }
-// 求人票テキスト/画像をGAS経由でGeminiに渡して構造化
-async function aiParseJob(text,images){
+// 求人票PDF(なければテキスト/画像)をGAS経由でClaudeに渡して構造化
+const AI_PDF_MAX_MB=10; // これより大きいPDFは文字と画像に分けて送る
+async function aiParseJob(text,images,pdf){
   if(!NOTIFY_URL)return null;
   try{
-    const j=await postGas({action:"parse",kind:"job",text:text||"",images:images||[]},true);
+    const j=await postGas({action:"parse",kind:"job",text:pdf?"":(text||""),images:pdf?[]:(images||[]),pdf:pdf||""},true);
     if(!j.ok)console.warn("AI解析スキップ:",j.error);
     return j.ok?j.data:null;
   }catch(e){console.warn("AI解析エラー:",e);return null;}

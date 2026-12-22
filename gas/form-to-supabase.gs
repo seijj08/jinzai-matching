@@ -16,7 +16,7 @@
  *     (既存フォームの編集権限があるGoogleアカウントで!)
  *  2. このファイルの中身を全部貼り付ける
  *  3. 「プロジェクトの設定(歯車) → スクリプト プロパティ」に以下を登録する
- *     SB_EMAIL / SB_PASSWORD (アプリのログイン情報)、CHATWORK_TOKEN (任意: GEMINI_API_KEY)
+ *     SB_EMAIL / SB_PASSWORD (アプリのログイン情報)、CHATWORK_TOKEN (任意: ANTHROPIC_API_KEY = 求人票のAI読み取り)
  *     ※コードを貼り替えてもプロパティは消えないため、以後の更新が安全になります
  *  4. testSupabaseConnection() を実行 → ログに「接続OK」が出ることを確認
  *  5. setup() を実行(権限承認が出るので許可する)
@@ -31,7 +31,7 @@ var CONFIG = {
   SUPABASE_URL: "https://yfqzmmiughpenrvuaymm.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_MHOfAdgTIU8ITDkpSbPFeA_aJchLFOn",
   // ★認証情報はコードに書かず「プロジェクトの設定 → スクリプト プロパティ」に登録してください★
-  //   必要なプロパティ: SB_EMAIL / SB_PASSWORD / CHATWORK_TOKEN (任意: GEMINI_API_KEY)
+  //   必要なプロパティ: SB_EMAIL / SB_PASSWORD / CHATWORK_TOKEN (任意: ANTHROPIC_API_KEY)
   //   (コード貼り替え時に認証情報が消える事故を防ぐため。下の値は使われません)
   SB_EMAIL: "",
   SB_PASSWORD: "",
@@ -40,10 +40,8 @@ var CONFIG = {
   // ★週1回の募集中求人リマインダー(SP会議用)★
   SP_ROOM_ID: "",            // 送信先ルームID。空ならCHATWORK_ROOM_IDと同じルームに送る
   DIGEST_DAY: "MONDAY",      // 送信曜日: MONDAY / TUESDAY / WEDNESDAY / THURSDAY / FRIDAY
-  DIGEST_HOUR: 8,            // 送信時間帯(8 = 午前8〜9時の間)
-  // ★求人票PDFのAI解析(Gemini)。使う場合はスクリプトプロパティ GEMINI_API_KEY に登録★
-  // 注意: 必ず「課金設定済み(有料枠)」のプロジェクトのキーを使うこと(無料枠は学習利用され得るため)
-  GEMINI_API_KEY: ""
+  DIGEST_HOUR: 8             // 送信時間帯(8 = 午前8〜9時の間)
+  // ★求人票PDFのAI解析は Claude API。スクリプトプロパティ ANTHROPIC_API_KEY に登録(下の「求人票のAI解析」参照)★
 };
 
 // ===== 認証情報(スクリプトプロパティ優先、CONFIGはフォールバック) =====
@@ -609,6 +607,11 @@ function doPost(e) {
     try { return jsonOut_(dropboxUpload_(body.name, body.data)); }
     catch (err) { Logger.log("Dropbox保存エラー: " + err); return jsonOut_({ ok: false, error: String(err.message || err) }); }
   }
+  // 新着求人をChatworkに投稿
+  if (body.action === "newJob") {
+    try { return jsonOut_(postNewJob_(body.job)); }
+    catch (err) { Logger.log("新着求人の投稿エラー: " + err); return jsonOut_({ ok: false, error: String(err.message || err) }); }
+  }
   // 求人票のAI解析リクエスト
   if (body.action === "parse") {
     return jsonOut_(parseJobWithAI_(body));
@@ -779,6 +782,40 @@ function sendChatwork_(msg, roomId) {
   return code;
 }
 
+// ===== 新着求人のChatwork投稿 =====
+// 投稿先: スクリプトプロパティ NEWJOB_ROOM_ID(未設定なら CHATWORK_ROOM_ID と同じルーム)
+// Chatworkの特殊タグ(全員宛て・囲み枠など)は求人の文字から取り除く
+function cwSafe_(v) {
+  return String(v == null ? "" : v)
+    .replace(/\[(\/?)(toall|to|rp|info|title|code|hr|qt|piconname|picon|preview|download|task)(:[^\]]*)?\]/gi, "")
+    .replace(/\s+/g, " ").trim().slice(0, 200);
+}
+function buildNewJobMessage_(j) {
+  j = j || {};
+  var sal = j.salaryMin ? (j.salaryMax ? j.salaryMin + "〜" + j.salaryMax + "万円" : j.salaryMin + "万円〜") : "未記入";
+  var lines = [
+    "求人名: " + (cwSafe_(j.title) || "未記入"),
+    "企業・施設: " + (cwSafe_(j.company) || "未記入"),
+    j.jobCode ? "求人ID: " + cwSafe_(j.jobCode) : "",
+    "分野: " + (cwSafe_(j.jobType) || "未記入"),
+    "勤務地: " + (cwSafe_(j.location) || "未記入"),
+    "月給: " + sal,
+    "受入在留資格: " + ((j.visas || []).map(cwSafe_).join("・") || "未記入"),
+    "日本語: " + (j.jpLevel ? cwSafe_(j.jpLevel) + "以上" : "不問・未記入"),
+    "夜勤: " + (cwSafe_(j.night) || "未確認"),
+    "募集人数: " + (j.headcount ? j.headcount + "名" : "未記入"),
+    "ステータス: " + (cwSafe_(j.status) || "未設定"),
+    "求人票(Dropbox): " + (/^https:\/\//.test(String(j.sourceUrl || "")) ? String(j.sourceUrl).slice(0, 500) : "未登録")
+  ].filter(Boolean);
+  return "[info][title]📋 新着求人が登録されました[/title]" + lines.join("\n") +
+    "\n[hr]マッチングアプリ: https://seijj08.github.io/jinzai-matching/[/info]";
+}
+function postNewJob_(job) {
+  if (!job || !job.company) return { ok: false, error: "求人の内容がありません" };
+  var code = sendChatwork_(buildNewJobMessage_(job), prop_("NEWJOB_ROOM_ID") || CONFIG.CHATWORK_ROOM_ID);
+  return code === 200 ? { ok: true } : { ok: false, error: code === 0 ? "CHATWORK_TOKEN未設定" : "Chatwork送信失敗(" + code + ")" };
+}
+
 // Chatwork接続テスト(トークン設定後に実行推奨)
 function testChatwork() {
   var code = sendChatwork_("マッチング成立！(接続テスト)");
@@ -851,68 +888,170 @@ function setupWeeklyDigest() {
 function testWeeklyDigest() { weeklyJobDigest(); }
 
 // =====================================================================
-// 求人票PDFのAI解析(Gemini)。対象は求人票のみ(個人情報をほぼ含まないため)。
+// 求人票PDFのAI解析(Claude API)。対象は求人票のみ(個人情報をほぼ含まないため)。
 // 履歴書はAIに送らない方針(アプリ側も求人票のみ送信する実装)。
 // =====================================================================
-var JOB_PROMPT =
-  "あなたは日本の求人票から情報を抽出するアシスタントです。\n" +
-  "与えられた求人票のテキストまたは画像から、以下のJSONだけを出力してください。\n" +
-  "読み取れない項目は null にしてください。推測で埋めないでください。\n" +
-  "{\n" +
-  '  "title": "求人名(なければ 職種+施設名 で簡潔に作る)",\n' +
-  '  "company": "企業・施設名",\n' +
-  '  "jobType": "次のいずれか: 介護 / 介護（介護福祉士） / 訪問介護 / デイサービス / 看護助手 / 飲食料品製造 / 工業製品製造 / 自動車整備 / 技人国・通訳・事務 / ビルクリーニング / 建設 / 造船・舶用工業 / 航空 / 宿泊 / 自動車運送業（ドライバー） / 鉄道 / 農業 / 漁業 / 外食業 / 林業 / 木材産業 / その他",\n' +
-  '  "location": "勤務地(市区町村まで)",\n' +
-  '  "salaryMin": 月給下限を万円の数値で(例: 230,000円→23),\n' +
-  '  "salaryMax": 月給上限を万円の数値で,\n' +
-  '  "reqQuals": ["必須資格。次のリストにあるものだけ: 介護福祉士, 実務者研修, 初任者研修, 認知症介護基礎研修, 介護技能評価試験合格, 介護日本語評価試験合格, 介護技能実習評価試験, 飲食料品製造業, 工業製品製造業, 外食業, 専門級(介護), 専門級(食品製造), 専門級(プラスチック成形), 専門級(溶接), 食品製造技能実習評価試験, 機械加工技能実習評価試験, 溶接技能実習評価試験, 建設技能実習評価試験, 普通自動車免許, 看護師(母国), その他資格"],\n' +
-  '  "visas": ["受入可能な在留資格。次のリストにあるものだけ: 特定技能1号, 特定技能2号, 介護, 技能実習, 特定活動, 永住者, 定住者, 日本人の配偶者等, 永住者の配偶者等, 家族滞在, 留学, 技術・人文知識・国際業務, 特定活動(EPA), その他"],\n' +
-  '  "jpLevel": "必要な日本語レベル。N1〜N5 のいずれか。不問なら null",\n' +
-  '  "night": "夜勤。次のいずれか: なし / あり（応相談） / 必須",\n' +
-  '  "headcount": 募集人数の数値,\n' +
-  '  "target": "対象国籍・性別(記載がなければ null)",\n' +
-  '  "requirement": "応募条件(日本語・資格・経験)の要約",\n' +
-  '  "salaryNote": "給与・賞与の要約",\n' +
-  '  "housing": "住居・寮・手当の要約",\n' +
-  '  "workHours": "勤務時間・休日・残業の要約",\n' +
-  '  "appeal": "アピールポイントの要約"\n' +
-  "}";
+// スクリプトプロパティ ANTHROPIC_API_KEY に、Claude Console で発行したAPIキーを登録して使う。
+// 求人票PDFは原本のまま(documentブロック)でClaudeに渡し、決まった形のJSON(構造化出力)で受け取る。
+var CLAUDE_MODEL = "claude-opus-5-6";
+var CLAUDE_MAX_PDF_MB = 10;
+
+var JOB_TYPES_ = ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手",
+  "飲食料品製造", "工業製品製造", "自動車整備", "技人国・通訳・事務", "ビルクリーニング", "建設",
+  "造船・舶用工業", "航空", "宿泊", "自動車運送業（ドライバー）", "鉄道", "農業", "漁業", "外食業",
+  "林業", "木材産業", "その他"];
+var JOB_QUALS_ = ["介護福祉士", "実務者研修", "初任者研修", "認知症介護基礎研修", "介護技能評価試験合格",
+  "介護日本語評価試験合格", "介護技能実習評価試験", "飲食料品製造業", "工業製品製造業", "外食業",
+  "専門級(介護)", "専門級(食品製造)", "専門級(プラスチック成形)", "専門級(溶接)", "食品製造技能実習評価試験",
+  "機械加工技能実習評価試験", "溶接技能実習評価試験", "建設技能実習評価試験", "普通自動車免許",
+  "看護師(母国)", "その他資格"];
+var JOB_VISAS_ = ["特定技能1号", "特定技能2号", "介護", "技能実習", "特定活動", "永住者", "定住者",
+  "日本人の配偶者等", "永住者の配偶者等", "家族滞在", "留学", "技術・人文知識・国際業務", "特定活動(EPA)", "その他"];
+
+function nullableEnum_(values) { return { anyOf: [{ type: "string", enum: values }, { type: "null" }] }; }
+function nullableStr_() { return { type: ["string", "null"] }; }
+
+var JOB_SCHEMA = {
+  type: "object",
+  properties: {
+    title: nullableStr_(),
+    company: nullableStr_(),
+    jobType: nullableEnum_(JOB_TYPES_),
+    location: nullableStr_(),
+    salaryMin: { type: ["number", "null"] },
+    salaryMax: { type: ["number", "null"] },
+    reqQuals: { type: "array", items: { type: "string", enum: JOB_QUALS_ } },
+    visas: { type: "array", items: { type: "string", enum: JOB_VISAS_ } },
+    jpLevel: nullableEnum_(["N1", "N2", "N3", "N4", "N5"]),
+    night: nullableEnum_(["なし", "あり（応相談）", "必須"]),
+    headcount: { type: ["integer", "null"] },
+    target: nullableStr_(),
+    requirement: nullableStr_(),
+    salaryNote: nullableStr_(),
+    housing: nullableStr_(),
+    workHours: nullableStr_(),
+    appeal: nullableStr_()
+  },
+  required: ["title", "company", "jobType", "location", "salaryMin", "salaryMax", "reqQuals", "visas",
+    "jpLevel", "night", "headcount", "target", "requirement", "salaryNote", "housing", "workHours", "appeal"],
+  additionalProperties: false
+};
+
+var JOB_SYSTEM =
+  "あなたは外国人材の職業紹介会社で、日本の求人票を社内の求人データベースに登録する担当者です。\n" +
+  "渡された求人票(PDF・テキスト・画像)を読み、指定のJSONの各項目を埋めてください。\n" +
+  "登録内容は営業担当が最後に目で確認しますが、誤った値は人材とのマッチングを狂わせるため、" +
+  "求人票に書かれていない項目は推測せず null(配列は空)にしてください。\n\n" +
+  "各項目のルール:\n" +
+  "- title: 求人名。求人票に求人名がなければ「職種＋施設名(または会社名)」で短く作る\n" +
+  "- company: 法人名・会社名・施設名(求人を出している事業所)\n" +
+  "- jobType: 仕事の分野。介護施設の介護職は「介護」、訪問・デイ・看護助手は該当する項目を選ぶ。" +
+  "食品工場は「飲食料品製造」、金属・樹脂・ゴム・電子部品などの工場は「工業製品製造」、" +
+  "通訳・事務・技術職(技人国)は「技人国・通訳・事務」。どれにも当てはまらなければ「その他」\n" +
+  "- location: 勤務地。都道府県＋市区町村まで(例: 大阪府堺市)。複数あれば「、」区切り\n" +
+  "- salaryMin / salaryMax: 月給を万円の数値で(例: 230,000円→23、時給や日給しかない場合は月給換算せず null)。" +
+  "上限が書かれていなければ salaryMax は null\n" +
+  "- reqQuals: 応募に必須の資格・試験だけ。歓迎・優遇の資格は入れない\n" +
+  "- visas: 受け入れ可能と書かれている在留資格だけ。「特定技能」とだけあれば特定技能1号\n" +
+  "- jpLevel: 必要な日本語能力(JLPTのN1〜N5)。「N4以上」なら N4。不問・記載なしは null\n" +
+  "- night: 夜勤なし→なし、夜勤あり(回数相談可など)→あり（応相談）、夜勤が必須→必須、記載なし→null\n" +
+  "- headcount: 募集人数(数値)\n" +
+  "- target: 対象の国籍・性別の指定(記載がなければ null)\n" +
+  "- requirement / salaryNote / housing / workHours / appeal: それぞれ応募条件、給与・賞与・手当、" +
+  "住居・寮・家賃補助、勤務時間・休日・残業、アピールポイントを1〜3文の日本語で要約。記載がなければ null";
+
+function claudeKey_() {
+  return prop_("ANTHROPIC_API_KEY");
+}
 
 function parseJobWithAI_(body) {
-  var geminiKey = prop_("GEMINI_API_KEY") || String(CONFIG.GEMINI_API_KEY || "").trim();
-  if (!geminiKey || geminiKey.indexOf("ここに") === 0) {
-    return { ok: false, error: "GEMINI_API_KEY未設定(AI解析はスキップされ、従来の抽出が使われます)" };
-  }
+  var key = claudeKey_();
+  if (!key) return { ok: false, error: "ANTHROPIC_API_KEY未設定(AI解析はスキップされ、従来の抽出が使われます)" };
   if (body.kind !== "job") return { ok: false, error: "求人票以外のAI解析は無効です" };
 
-  var parts = [{ text: JOB_PROMPT }];
-  if (body.text && String(body.text).trim()) {
-    parts.push({ text: "----- 求人票テキスト -----\n" + String(body.text).slice(0, 30000) });
+  var content = [];
+  var pdf = String(body.pdf || "");
+  if (pdf && pdf.length * 0.75 <= CLAUDE_MAX_PDF_MB * 1024 * 1024) {
+    content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf } });
+  } else {
+    (body.images || []).slice(0, 3).forEach(function (b64) {
+      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
+    });
+    if (body.text && String(body.text).trim()) {
+      content.push({ type: "text", text: "----- 求人票テキスト -----\n" + String(body.text).slice(0, 60000) });
+    }
   }
-  (body.images || []).slice(0, 3).forEach(function (b64) {
-    parts.push({ inline_data: { mime_type: "image/jpeg", data: b64 } });
-  });
+  if (!content.length) return { ok: false, error: "読み取る求人票がありません" };
+  content.push({ type: "text", text: "この求人票の内容を、指定のJSONで返してください。" });
 
-  var res = UrlFetchApp.fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiKey, {
+  var payload = {
+    model: CLAUDE_MODEL,
+    max_tokens: 16000,
+    system: JOB_SYSTEM,
+    messages: [{ role: "user", content: content }],
+    output_config: { effort: "low", format: { type: "json_schema", schema: JOB_SCHEMA } },
+    fallbacks: "default"
+  };
+
+  // 出力がスキーマに合わずに止まった場合(schema_enforcement_failed)は1回だけ送り直す
+  var last = "";
+  for (var attempt = 0; attempt < 2; attempt++) {
+    var r = callClaude_(key, payload);
+    if (!r.ok) return r;
+    var out = r.body;
+    if (out.stop_reason === "end_turn") {
+      var texts = (out.content || []).filter(function (b) { return b.type === "text"; });
+      if (!texts.length) return { ok: false, error: "Claudeの応答が空でした" };
+      try {
+        var data = JSON.parse(texts[texts.length - 1].text);
+        Logger.log("Claude解析OK(" + out.model + ") 入力" + (out.usage && out.usage.input_tokens) +
+          "・出力" + (out.usage && out.usage.output_tokens) + "トークン");
+        return { ok: true, data: data, model: out.model };
+      } catch (err) {
+        return { ok: false, error: "応答の解析に失敗: " + err };
+      }
+    }
+    last = out.stop_reason;
+    if (out.stop_reason !== "schema_enforcement_failed") break;
+  }
+  var reasons = {
+    refusal: "Claudeがこの文書の処理を断りました",
+    max_tokens: "応答が長すぎて途中で切れました",
+    schema_enforcement_failed: "決まった形式のJSONにできませんでした"
+  };
+  return { ok: false, error: (reasons[last] || "想定外の停止理由") + "(" + last + ")" };
+}
+
+function callClaude_(key, payload) {
+  var res;
+  try {
+    res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", {
       method: "post",
       contentType: "application/json",
-      payload: JSON.stringify({
-        contents: [{ parts: parts }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0 }
-      }),
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2026-10-21",
+        "anthropic-beta": "server-side-fallback-2026-07-01"
+      },
+      payload: JSON.stringify(payload),
       muteHttpExceptions: true
     });
-  if (res.getResponseCode() !== 200) {
-    return { ok: false, error: "Gemini(" + res.getResponseCode() + "): " + res.getContentText().slice(0, 300) };
-  }
-  try {
-    var out = JSON.parse(res.getContentText());
-    var txt = out.candidates[0].content.parts[0].text;
-    return { ok: true, data: JSON.parse(txt) };
   } catch (err) {
-    return { ok: false, error: "応答の解析に失敗: " + err };
+    return { ok: false, error: "Claudeに接続できませんでした: " + err };
   }
+  var code = res.getResponseCode();
+  var text = res.getContentText();
+  if (code !== 200) {
+    var msg = text.slice(0, 300);
+    try { msg = JSON.parse(text).error.message; } catch (e) {}
+    var hint = /credit balance/i.test(msg) ? "(Claude Consoleでクレジットの購入が必要です)" :
+      code === 401 ? "(APIキーが正しくありません)" :
+      code === 429 ? "(利用上限に達しました。少し待ってから再実行してください)" :
+      code === 529 ? "(Claudeが混み合っています。少し待ってから再実行してください)" : "";
+    Logger.log("Claude APIエラー " + code + ": " + msg);
+    return { ok: false, error: "Claude(" + code + ")" + hint + ": " + msg };
+  }
+  return { ok: true, body: JSON.parse(text) };
 }
 
 // =====================================================================
@@ -1106,8 +1245,8 @@ function normName_(v) {
   return String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-// Gemini接続テスト(APIキー設定後に実行推奨)
-function testGemini() {
-  var r = parseJobWithAI_({ kind: "job", text: "求人名: 介護職員募集\n施設名: テストケアホーム大阪\n勤務地: 大阪市住吉区\n月給: 23万円〜26万円\n必要資格: 初任者研修\n夜勤: あり(月4回程度・相談可)\n受入: 特定技能1号\n日本語: N4以上\n募集人数: 2名" });
-  Logger.log(r.ok ? "✅ Gemini解析OK: " + JSON.stringify(r.data) : "❌ " + r.error);
+// 求人票AI解析(Claude)の動作確認。スクリプトプロパティ ANTHROPIC_API_KEY を登録してから実行
+function testClaude() {
+  var r = parseJobWithAI_({ kind: "job", text: "求人名: 介護職員募集\n施設名: テストケアホーム大阪\n勤務地: 大阪市住吉区\n月給: 230,000円〜260,000円\n必要資格: 初任者研修(介護福祉士優遇)\n夜勤: あり(月4回程度・相談可)\n受入: 特定技能1号\n日本語: N4以上\n募集人数: 2名\n寮: 会社借上げ寮あり(家賃2万円)" });
+  Logger.log(r.ok ? "✅ Claude解析OK: " + JSON.stringify(r.data) : "❌ " + r.error);
 }
