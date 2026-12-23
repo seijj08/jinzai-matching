@@ -1241,6 +1241,43 @@ function locTokens_(s) {
   });
   return Object.keys(out);
 }
+// 勤務地の文章 → 都道府県の一覧。ローマ字の書き方のゆれ(Kantou/oosaka等)、地方名、都市名にも対応
+var LOC_AREAS_ = {
+  "北関東": ["茨城", "栃木", "群馬"], "関東": ["東京", "神奈川", "埼玉", "千葉", "茨城", "栃木", "群馬"], "首都圏": ["東京", "神奈川", "埼玉", "千葉"], "一都三県": ["東京", "神奈川", "埼玉", "千葉"],
+  "関西": ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"], "近畿": ["大阪", "兵庫", "京都", "滋賀", "奈良", "和歌山"], "東海": ["愛知", "岐阜", "三重", "静岡"],
+  "中部": ["愛知", "岐阜", "三重", "静岡", "新潟", "富山", "石川", "福井", "山梨", "長野"], "北陸": ["富山", "石川", "福井"], "甲信越": ["山梨", "長野", "新潟"],
+  "九州": ["福岡", "佐賀", "長崎", "熊本", "大分", "宮崎", "鹿児島"], "東北": ["青森", "岩手", "宮城", "秋田", "山形", "福島"], "四国": ["徳島", "香川", "愛媛", "高知"], "中国地方": ["鳥取", "島根", "岡山", "広島", "山口"]
+};
+var LOC_CITIES_ = { "札幌": "北海道", "仙台": "宮城", "さいたま市": "埼玉", "横浜": "神奈川", "川崎": "神奈川", "相模原": "神奈川", "浜松": "静岡", "名古屋": "愛知", "堺市": "大阪", "神戸": "兵庫", "姫路": "兵庫", "北九州": "福岡", "伊勢崎": "群馬", "桐生": "群馬", "前橋": "群馬", "高崎": "群馬", "太田市": "群馬" };
+var LOC_ROMAJI_ = { kanto: "関東", kantou: "関東", kansai: "関西", kansa: "関西", kinki: "近畿", tokai: "東海", toukai: "東海", chubu: "中部", chuubu: "中部", hokuriku: "北陸", kyushu: "九州", kyuushuu: "九州", kyusyu: "九州", tohoku: "東北", touhoku: "東北", shikoku: "四国", chugoku: "中国地方", chuugoku: "中国地方",
+  oosaka: "大阪", ohsaka: "大阪", toukyou: "東京", tokyou: "東京", hokaido: "北海道", hokkaidou: "北海道", hyougo: "兵庫", kyouto: "京都", gifuken: "岐阜", sizuoka: "静岡", aichiken: "愛知", ibaraki: "茨城", ibaragi: "茨城", hirosima: "広島", hukuoka: "福岡", ooita: "大分", kouchi: "高知",
+  sapporo: "札幌", sapporoshi: "札幌", sendai: "仙台", yokohama: "横浜", kawasaki: "川崎", hamamatsu: "浜松", nagoya: "名古屋", sakai: "堺市", kobe: "神戸", himeji: "姫路", isesaki: "伊勢崎", kiryu: "桐生", maebashi: "前橋", takasaki: "高崎" };
+var LOC_PREFS_ = Object.keys(PREF_ROMAJI_).map(function (k) { return PREF_ROMAJI_[k]; });
+function locPrefs_(s) {
+  s = String(s || "").replace(/※.*$/gm, "");
+  var main = s.replace(/[（(][^（）()]*[）)]/g, " "); // 括弧の外に地名があれば、括弧の中(支社名・施設名など)は見ない
+  if (main !== s) { var m = locPrefs_(main); if (m.length) return m; }
+  s = s.replace(/[A-Za-z]+/g, function (w) { w = w.toLowerCase(); return LOC_ROMAJI_[w] || PREF_ROMAJI_[w] || PREF_ROMAJI_[w.replace(/(ken|fu)$/, "")] || w; })
+    .replace(/東京都/g, "東京").replace(/北九州/g, "福岡");
+  var out = {};
+  Object.keys(LOC_AREAS_).forEach(function (a) { if (s.indexOf(a) >= 0) { LOC_AREAS_[a].forEach(function (p) { out[p] = 1; }); s = s.split(a).join(" "); } });
+  Object.keys(LOC_CITIES_).forEach(function (c) { if (s.indexOf(c) >= 0) out[LOC_CITIES_[c]] = 1; });
+  LOC_PREFS_.forEach(function (p) { if (s.indexOf(p) >= 0) out[p] = 1; });
+  if (/selain|以外/i.test(s)) return LOC_PREFS_.filter(function (p) { return !out[p]; }); // 「○○以外」
+  return Object.keys(out);
+}
+// 希望勤務地と求人の勤務地の照合: "ok"(同じ都道府県を含む) / "ng"(ずれている) / "na"(地名を読み取れない)
+function locState_(desired, location) {
+  if (/どこでも|全国|日本中|(di\s*)?mana\s*saja|seluruh\s*jepang|ở\s*đâu\s*cũng|toàn\s*quốc/i.test(desired)) return "ok";
+  var d = locPrefs_(desired), l = locPrefs_(location);
+  if (d.length && l.length) return d.some(function (p) { return l.indexOf(p) >= 0; }) ? "ok" : "ng";
+  var ct = locTokens_(desired), jt = locTokens_(location); // 都道府県がわからない市区町村は、名前どうしで照合
+  return ct.some(function (a) { return jt.some(function (b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }); }) ? "ok" : "na";
+}
+// 勤務地が希望とずれているとき、マッチ率に掛ける割合
+var LOC_NG_RATE_ = 0.5;
+// 在留資格: 技能実習の人は、特定技能1号の求人にも応募できる(特定技能への切替が前提)
+function visaFromTrainee_(visa, visas) { return visa === "技能実習" && visas.indexOf("技能実習") < 0 && visas.indexOf("特定技能1号") >= 0; }
 // 分野の判定(アプリのjobField/candFieldsと同一ロジック)
 var FIELD_JOB_TYPES_ = { "介護": ["介護", "介護（介護福祉士）", "介護職員（施設）", "訪問介護", "デイサービス", "看護助手"], "飲食料品製造": ["飲食料品製造"], "工業製品製造": ["工業製品製造"], "自動車整備": ["自動車整備"], "外食": ["外食業"], "ドライバー": ["自動車運送業（ドライバー）"], "農業": ["農業"], "漁業": ["漁業"], "建設": ["建設"], "ビルクリーニング": ["ビルクリーニング"], "宿泊": ["宿泊"], "造船・舶用工業": ["造船・舶用工業"], "航空": ["航空"], "鉄道": ["鉄道"], "林業": ["林業"], "木材産業": ["木材産業"], "技人国": ["技人国・通訳・事務"] };
 var FIELD_WORDS_ = [
@@ -1274,20 +1311,18 @@ function matchScore_(c, j) {
   j = Object.assign({}, j, { reqQuals: normQuals_(j.reqQuals) });
   var passed = 0, failed = 0;
   function judge(ok) { if (ok) passed++; else failed++; }
-  var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0; judge(visaOK);
+  var visaOK = !(j.visas && j.visas.length) || j.visas.indexOf(c.visa) >= 0 || visaFromTrainee_(c.visa, j.visas); judge(visaOK);
   var jpOK = !j.jpLevel || (JPLV_[c.jpLevel || ""] || 0) >= (JPLV_[j.jpLevel] || 0); judge(jpOK);
   var jf = jobField_(j), cf = candFields_(c), fieldNG = false;
   if (jf && cf.length) { fieldNG = cf.indexOf(jf) < 0; judge(!fieldNG); }
   var req = j.reqQuals || [];
   judge(req.every(function (q) { return hasQual_(c.quals || [], q); }));
-  if (j.location && c.desiredLoc) {
-    var ct = locTokens_(c.desiredLoc), jt = locTokens_(j.location);
-    if (ct.length && jt.length) judge(ct.some(function (a) { return jt.some(function (b) { return a.indexOf(b) >= 0 || b.indexOf(a) >= 0; }); }));
-  }
+  var loc = j.location && c.desiredLoc ? locState_(c.desiredLoc, j.location) : "na";
+  if (loc !== "na") judge(loc === "ok");
   if (c.desiredSalary && (j.salaryMax || j.salaryMin)) { judge((j.salaryMax || j.salaryMin) >= c.desiredSalary); }
   if (j.night !== "") judge(!(j.night === "必須" && c.night === "不可"));
   var denom = passed + failed;
-  return { score: denom ? Math.round(passed / denom * 100) : 0, hardNG: (!visaOK || !jpOK || fieldNG), determined: denom };
+  return { score: denom ? Math.round(passed / denom * 100 * (loc === "ng" ? LOC_NG_RATE_ : 1)) : 0, hardNG: (!visaOK || !jpOK || fieldNG), determined: denom };
 }
 
 function notifyHighMatches_(cand) {
