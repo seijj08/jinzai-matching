@@ -99,6 +99,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 .sumchip{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:12px;color:var(--muted);font-family:inherit;text-align:left}
 .sumchip b{font-size:18px;color:var(--navy);margin-right:2px}
 .sumchip.on{border-color:var(--teal);background:#f0fdfa}
+.namelink{border:none;background:none;padding:0;font:inherit;font-weight:700;color:#1d4ed8;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
 .fsec{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--navy);border-bottom:1px solid var(--line);padding-bottom:4px;margin-top:6px}
 .b-urgent{background:#dc2626;color:#fff}
 @media(max-width:700px){nav button{padding:10px 10px;font-size:12px}main{padding:12px}}
@@ -255,6 +256,18 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     <div class="actions">
       <button class="btn gray" onclick="closeModal('candModal')">キャンセル</button>
       <button class="btn" onclick="saveCand()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 人材の詳細（見るだけ） -->
+<div class="modal-bg" id="candViewModal" onclick="if(event.target===this)closeModal('candViewModal')">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="candViewTitle">
+    <h3 id="candViewTitle"></h3>
+    <div id="candViewBody"></div>
+    <div class="actions">
+      <button class="btn gray" id="candViewClose" onclick="closeModal('candViewModal')">閉じる</button>
+      <button class="btn" id="candViewEdit">編集</button>
     </div>
   </div>
 </div>
@@ -755,6 +768,25 @@ function fmtDate(iso){
   if(isNaN(d))return "-";
   return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}`;
 }
+// 人材の詳細を見るだけの画面(マッチング結果の人材名から開く)。データは書き換えない
+function openCandView(id){
+  const c=DB.cands.find(x=>x.id===id);
+  if(!c){toast("この人材は見つかりません（削除された可能性があります）");return;}
+  const sec=(title,items)=>`<div class="fsec" style="margin-bottom:6px">${title}</div><dl class="jobdetail">${items.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v||"-")}</dd></div>`).join("")}</dl>`;
+  document.getElementById("candViewTitle").textContent=c.name+(c.kana?`（${c.kana}）`:"");
+  document.getElementById("candViewBody").innerHTML=
+    sec("基本情報",[["ステータス",c.status],["国籍",c.nationality],["性別",c.gender],["生年月日",c.birth],["現在の居住国",c.residence],["現住所",c.address],["初めて来日した日",c.arrivalDate],["登録日",fmtDate(c.createdAt)]])+
+    sec("在留資格・日本語・資格",[["在留資格",c.visa],["在留期限",c.visaExpiry],["特定技能の残り期間",c.visaRemain],["日本語レベル",c.jpLevel],["保有資格",(c.quals||[]).join("\n")],["介護経験年数",c.expYears?c.expYears+"年":""]])+
+    sec("希望条件",[["希望分野",desiredFields(c).join("・")],["希望勤務地",c.desiredLoc],["希望月給",c.desiredSalary?c.desiredSalary+"万円":""],["夜勤",c.night]])+
+    sec("連絡先・現在の仕事",[["電話",c.phone],["現地携帯・WhatsApp",c.phoneLocal],["メール",c.email],["現在の仕事",c.currentJob],["現在の勤務先",c.currentCompany]])+
+    sec("応募・同意",[["応募した求人ID",c.appliedJobCode],["応募元求人（流入元）",c.sourceJob?jobName(c.sourceJob):""],["個人情報提供への同意",c.consent||"未確認"]])+
+    sec("メモ",[["メモ",c.memo]]);
+  document.getElementById("candViewEdit").onclick=()=>{closeModal("candViewModal");openCandModal(id);};
+  const m=document.getElementById("candViewModal");
+  m.classList.add("open");m.scrollTop=0;
+  document.getElementById("candViewClose").focus({preventScroll:true});
+}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal("candViewModal");});
 let editCandId=null;
 function openCandModal(id){
   editCandId=id||null;
@@ -1192,9 +1224,9 @@ function renderMatch(){
       <div class="match-head">
         <span class="pct ${cls}">${p}%</span>${bar}
         <span class="small" style="white-space:nowrap">確認済 ${r.m.passed}/${r.m.denom}項目${r.m.unknown?`・未入力 ${r.m.unknown}件`:""}</span>
-        <span class="name">${esc(r.label)}</span>
+        ${r.type==="cand"?`<button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${r.id}')">${esc(r.label)}</button>`:`<span class="name">${esc(r.label)}</span>`}
         <span class="small">${esc(r.sub)}</span>
-        ${r.m.hardNG?'<span class="badge b-red">不可（${r.m.checks.filter(x=>x.hard&&x.state==="ng").map(x=>x.k).join("・")}）</span>':(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
+        ${r.m.hardNG?`<span class="badge b-red">不可（${r.m.checks.filter(x=>x.hard&&x.state==="ng").map(x=>x.k).join("・")}）</span>`:(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
       </div>
       <div style="margin-top:8px">${r.m.checks.map(chipHtml).join("")}</div>
       <div class="small" style="margin-top:6px">${r.m.checks.filter(x=>x.state==="ng").map(x=>`<div>✕ <b>${x.k}</b>: ${esc(x.d)}</div>`).join("")||"判定できた条件はすべて適合しています"}</div>
