@@ -150,13 +150,13 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     <div id="dashJobSummary" class="sumchips"></div>
     <div id="dashJobAlert"></div>
     <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
-      <th>求人ID</th><th>ステータス</th><th>企業・職種</th><th>勤務地</th><th>募集 / 内定</th><th>マッチした人材</th><th>営業担当</th><th>最終確認</th>
+      <th>求人ID</th><th>ステータス</th><th>企業・職種</th><th>勤務地</th><th>募集 / 内定</th><th>マッチ率<br>80%以上</th><th>営業担当</th><th>最終確認</th>
     </tr></thead><tbody id="dashJobBody"></tbody></table></div>
   </div>
-  <div class="card"><h2>🎯 マッチした人材</h2>
-    <p class="small" style="margin-bottom:10px">急募・募集中の求人とマッチ率80%以上の人材です（Chatwork通知と同じ基準）。名前を押すと詳細が開き、「選考中へ」を押すとその求人の選考中プールに移ります。</p>
+  <div class="card"><h2>🎯 マッチ率80%以上の人材</h2>
+    <p class="small" style="margin-bottom:10px">急募・募集中の求人との条件の合い具合です（Chatwork通知と同じ基準）。名前を押すと詳細が開き、「選考中へ」を押すとその求人の選考中プールに移ります。</p>
     <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
-      <th>人材</th><th>在留資格・日本語</th><th>マッチした求人（高い順に3件まで）</th><th>件数</th><th></th>
+      <th>人材</th><th>在留資格・日本語</th><th>マッチ率の高い求人（3件まで）</th><th>件数</th><th></th>
     </tr></thead><tbody id="dashMatchBody"></tbody></table></div>
     <div id="dashMatchMore" style="text-align:center;margin-top:10px"></div>
   </div>
@@ -167,7 +167,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
   <div class="toolbar">
     <div class="filters">
       <input type="text" id="cSearch" placeholder="氏名・国籍・電話・求人IDで検索" oninput="renderCands()">
-      <select id="cFilterStatus" onchange="renderCands()"><option value="">全ステータス</option><option>未マッチ</option><option>選考中</option><option>内定</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select>
+      <select id="cFilterStatus" onchange="renderCands()"><option value="">全ステータス</option><option>未マッチ</option><option>選考中</option><option>内定</option><option>辞退</option><option>不採用</option></select>
       <select id="cFilterVisa" onchange="renderCands()"><option value="">全在留資格</option></select>
       <select id="cFilterQual" onchange="renderCands()"><option value="">全資格</option></select>
     </div>
@@ -279,7 +279,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <div class="fitem"><label for="f_visaRemain">特定技能の残り期間</label><input type="text" id="f_visaRemain" placeholder="例: 3年" style="width:100%"></div>
       <div class="fitem"><label for="f_appliedCode">応募した求人ID（フォームの求人コード）</label><input type="text" id="f_appliedCode" placeholder="例: CS-003" style="width:100%"></div>
       <div class="fitem"><label for="f_consent">個人情報提供への同意</label><select id="f_consent" style="width:100%"><option value="">未確認</option><option>同意する</option><option>同意しない</option></select></div>
-      <div class="fitem"><label>ステータス</label><select id="f_status" style="width:100%"><option>未マッチ</option><option>選考中</option><option>内定</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select></div>
+      <div class="fitem"><label>ステータス</label><select id="f_status" style="width:100%"><option>未マッチ</option><option>選考中</option><option>内定</option><option>辞退</option><option>不採用</option></select></div>
       <div class="fitem"><label>応募元求人（流入元）</label><select id="f_source" style="width:100%"><option value="">なし</option></select></div>
       <div class="fitem wide"><label>メモ</label><textarea id="f_memo"></textarea></div>
     </div>
@@ -461,7 +461,7 @@ async function loadAll(){
   const [c,j]=await Promise.all([sb.from("gm_cands").select("data"),sb.from("gm_jobs").select("data")]);
   if(c.error||j.error){toast("データ取得エラー: "+(c.error||j.error).message);return;}
   DB.jobs=j.data.map(r=>({...r.data,jobType:normJobType(r.data.jobType),reqQuals:normQuals(r.data.reqQuals)}));
-  DB.cands=c.data.map(r=>linkAppliedJob(fillFromMemo({...r.data,quals:normQuals(r.data.quals)})));
+  DB.cands=c.data.map(r=>linkAppliedJob(fillFromMemo({...r.data,status:r.data.status==="マッチ済"?"未マッチ":r.data.status,quals:normQuals(r.data.quals)}))); // 「マッチ済」は廃止
 }
 // 応募フォームの項目のうち、人材プールで専用の欄を持つもの [入力欄id, 項目名, メモの見出し(以前の登録分)]
 const CAND_EXTRA=[["f_phoneLocal","phoneLocal","WhatsApp/現地携帯"],["f_residence","residence","居住地"],["f_arrival","arrivalDate","来日時期"],
@@ -761,12 +761,12 @@ let dashShowAll=false;
 function toggleDashMatches(){dashShowAll=!dashShowAll;renderDash();}
 function renderDash(){
   const open=DB.jobs.filter(isOpenJob);
-  const hits=DB.cands.filter(c=>c.status!=="マッチ済"&&!isInPool(c)).map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
+  const hits=DB.cands.filter(c=>!isInPool(c)).map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
     .sort((a,b)=>b.fits[0].m.score-a.fits[0].m.score||b.fits.length-a.fits.length);
   const sum=(a,k)=>a.reduce((n,j)=>n+(Number(j[k])||0),0);
   const stats=[
     ["急募・募集中の求人",open.length,"件"],["募集中の求人の募集枠",sum(open,"headcount"),"名"],
-    ["マッチした人材（80%以上）",hits.length,"名"],["選考中",DB.cands.filter(c=>c.status==="選考中").length,"名","sel"],["内定",DB.cands.filter(c=>c.status==="内定").length,"名","offer"]
+    ["マッチ率80%以上の人材",hits.length,"名"],["選考中",DB.cands.filter(c=>c.status==="選考中").length,"名","sel"],["内定",DB.cands.filter(c=>c.status==="内定").length,"名","offer"]
   ];
   document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"${s[3]?` role="button" tabindex="0" style="cursor:pointer" title="プールを開く" onclick="showTab('${s[3]}')" onkeydown="if(event.key==='Enter')this.click()"`:""}><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
 
@@ -791,7 +791,7 @@ function renderDash(){
     <td class="nw">${isOpenJob(j)?`${jobCheckBadge(j)} <button class="btn sm gray" onclick="markJobChecked('${j.id}')">✓ 確認済</button>`:"-"}</td>
   </tr>`).join("")||'<tr><td colspan="8" class="empty">動いている求人はありません</td></tr>';
 
-  // マッチした人材
+  // マッチ率80%以上の人材
   const person=c=>`<button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button><div class="small">${esc(c.nationality||"-")}</div>`;
   document.getElementById("dashMatchBody").innerHTML=(dashShowAll?hits:hits.slice(0,DASH_MATCH_LIMIT)).map(({c,fits})=>`<tr>
     <td>${person(c)}${c.status&&c.status!=="未マッチ"?`<span class="badge b-gray">${esc(c.status)}</span>`:""}</td>
@@ -882,7 +882,7 @@ function renderCands(){
     .sort((a,b)=>{const r=(a.createdAt||"").localeCompare(b.createdAt||"");return candSortDir==="desc"?-r:r;});
   const th=document.getElementById("thCreated");
   if(th)th.textContent="登録日 "+(candSortDir==="desc"?"▼":"▲");
-  const sb2={"未マッチ":"b-amber","選考中":"b-blue","内定":"b-green","マッチ済":"b-green","辞退":"b-red","不採用":"b-red"};
+  const sb2={"未マッチ":"b-amber","選考中":"b-blue","内定":"b-green","辞退":"b-red","不採用":"b-red"};
   document.getElementById("candBody").innerHTML=list.length?list.map(c=>`<tr>
     <td style="white-space:nowrap">${fmtDate(c.createdAt)}</td>
     <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.residence?` / ${esc(c.residence)}在住`:""}${c.expYears?` / 経験${c.expYears}年`:""}${codeTokens(c.appliedJobCode).length?`<br>応募: ${esc(c.appliedJobCode)}${c.sourceJob?"":' <span title="この募集コードの求人がまだ求人プールにありません">（求人未登録）</span>'}`:""}</span></td>
@@ -969,9 +969,6 @@ async function postGas(body,readable){
 }
 // Chatwork通知に載せる、その人材の詳細がすぐ開くURL
 function candUrl(c){return "https://seijj08.github.io/jinzai-matching/?cand="+encodeURIComponent(c.id);}
-function notifyMatch(c){
-  postGas({message:"マッチング成立！\n人材: "+c.name+(c.nationality?"（"+c.nationality+"）":"")+"\nこの人材のページ: "+candUrl(c)});
-}
 // 新規登録した人材にマッチ率80%以上の募集中求人があればChatworkに通知
 function notifyHighMatch(c){
   if(!NOTIFY_URL)return;
@@ -998,7 +995,6 @@ async function saveCand(){
   ["selJob","selAt","offerAt"].forEach(k=>{if(old[k])c[k]=old[k];}); // 選考中・内定の記録は編集しても残す
   if(c.status!==prevStatus)stampStage(c);
   if(!await upsertRow("gm_cands",c))return;
-  if(c.status==="マッチ済"&&prevStatus!=="マッチ済")notifyMatch(c);
   if(!editCandId)notifyHighMatch(c); // 新規登録時のみ高マッチ通知(編集時は送らない)
   if(editCandId){DB.cands=DB.cands.map(x=>x.id===editCandId?c:x);}else{DB.cands.push(c);}
   closeModal("candModal");renderAll();toast("人材を保存しました");
