@@ -313,7 +313,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <div class="fitem"><label for="j_night">夜勤</label><select id="j_night" style="width:100%"><option value="">未確認</option><option>なし</option><option>あり（応相談）</option><option>必須</option></select></div>
       <div class="fitem wide"><label>必要資格（すべて満たす必要あり／なしなら未選択）</label><div class="checks" id="j_quals"></div></div>
       <div class="fsec">担当・進捗</div>
-      <div class="fitem"><label for="j_sales">営業担当</label><input type="text" id="j_sales" style="width:100%"></div>
+      <div class="fitem"><label for="j_sales">営業担当（Chatwork通知に問い合わせ先として載ります）</label><input type="text" id="j_sales" style="width:100%"></div>
       <div class="fitem"><label for="j_cs">CS主担当</label><input type="text" id="j_cs" style="width:100%"></div>
       <div class="fitem"><label for="j_candCount">候補者数</label><input type="number" id="j_candCount" min="0" style="width:100%"></div>
       <div class="fitem"><label for="j_offerCount">内定者数</label><input type="number" id="j_offerCount" min="0" style="width:100%"></div>
@@ -869,8 +869,8 @@ function notifyHighMatch(c){
     .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=5) // 未入力だらけの高スコアでは通知しない
     .sort((a,b)=>b.m.score-a.m.score);
   if(!hits.length)return;
-  const lines=hits.slice(0,5).map(x=>`・${x.j.jobCode?x.j.jobCode+" ":""}${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}%`);
-  const msg=`[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]人材: ${c.name}${c.nationality?`（${c.nationality}）`:""}${c.visa?` / ${c.visa}`:""}\n適合求人 ${hits.length}件:\n${lines.join("\n")}${hits.length>5?`\n…ほか${hits.length-5}件`:""}\n\nアプリで確認: https://seijj08.github.io/jinzai-matching/[/info]`;
+  const lines=hits.slice(0,5).map(x=>`・${x.j.jobCode?x.j.jobCode+" ":""}${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}% 担当: ${x.j.sales||"未入力"}`);
+  const msg=`[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]人材: ${c.name}${c.nationality?`（${c.nationality}）`:""}${c.visa?` / ${c.visa}`:""}\n適合求人 ${hits.length}件:\n${lines.join("\n")}${hits.length>5?`\n…ほか${hits.length-5}件`:""}\n\n求人のお問い合わせは、それぞれの担当へお願いします。\nアプリで確認: https://seijj08.github.io/jinzai-matching/[/info]`;
   postGas({message:msg});
 }
 async function saveCand(){
@@ -1202,7 +1202,7 @@ async function saveJobInner(){
 async function notifyNewJob(j){
   if(!NOTIFY_URL)return;
   const job={};
-  ["title","company","jobCode","jobType","location","salaryMin","salaryMax","visas","jpLevel","night","headcount","status","sourceUrl"].forEach(k=>job[k]=j[k]);
+  ["title","company","jobCode","jobType","location","salaryMin","salaryMax","visas","jpLevel","night","headcount","status","sourceUrl","sales","cs"].forEach(k=>job[k]=j[k]);
   try{
     const r=await postGas({action:"newJob",job},true);
     if(r&&r.ok)toast("Chatworkに新着求人を投稿しました");

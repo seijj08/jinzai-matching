@@ -718,7 +718,7 @@ function doPost(e) {
     return jsonOut_(parseJobWithAI_(body));
   }
   // デフォルト: マッチング成立のChatwork通知
-  var msg = String(body.message || "マッチング成立！").slice(0, 500);
+  var msg = String(body.message || "マッチング成立！").slice(0, 2000);
   var code = sendChatwork_(msg);
   return jsonOut_({ status: code });
 }
@@ -897,10 +897,13 @@ function cwSafe_(v) {
     .replace(/\[(\/?)(toall|to|rp|info|title|code|hr|qt|piconname|picon|preview|download|task)(:[^\]]*)?\]/gi, "")
     .replace(/\s+/g, " ").trim().slice(0, 200);
 }
+// 求人の営業担当(問い合わせ先として通知に載せる)
+function salesOf_(j) { return cwSafe_(j.sales) || "未入力"; }
 function buildNewJobMessage_(j) {
   j = j || {};
   var sal = j.salaryMin ? (j.salaryMax ? j.salaryMin + "〜" + j.salaryMax + "万円" : j.salaryMin + "万円〜") : "未記入";
   var lines = [
+    "営業担当: " + salesOf_(j) + (cwSafe_(j.cs) ? " ／ CS担当: " + cwSafe_(j.cs) : ""),
     "求人名: " + (cwSafe_(j.title) || "未記入"),
     "企業・施設: " + (cwSafe_(j.company) || "未記入"),
     j.jobCode ? "求人ID: " + cwSafe_(j.jobCode) : "",
@@ -915,7 +918,8 @@ function buildNewJobMessage_(j) {
     "求人票(Dropbox): " + (/^https:\/\//.test(String(j.sourceUrl || "")) ? String(j.sourceUrl).slice(0, 500) : "未登録")
   ].filter(Boolean);
   return "[info][title]📋 新着求人が登録されました[/title]" + lines.join("\n") +
-    "\n[hr]マッチングアプリ: https://seijj08.github.io/jinzai-matching/[/info]";
+    "\n[hr]" + (cwSafe_(j.sales) ? "この求人のお問い合わせは、営業担当の" + cwSafe_(j.sales) + "さんへお願いします。" : "営業担当が未入力です。登録した方は、アプリの求人プールで入力してください。") +
+    "\nマッチングアプリ: https://seijj08.github.io/jinzai-matching/[/info]";
 }
 function postNewJob_(job) {
   if (!job || !job.company) return { ok: false, error: "求人の内容がありません" };
@@ -954,12 +958,13 @@ function weeklyJobDigest() {
       var days = jobDays_(j);
       var mark = days >= 14 ? "🔴" : (days >= 7 ? "⚠" : "・");
       var checked = j.lastChecked ? fmtDateJp_(j.lastChecked) : "未確認";
-      return mark + " " + (j.status === "急募" ? "【急募】" : "") + (j.jobCode ? j.jobCode + " " : "") + j.title + "（" + j.company + (j.location ? " / " + j.location : "") + "）最終確認: " + checked;
+      return mark + " " + (j.status === "急募" ? "【急募】" : "") + (j.jobCode ? j.jobCode + " " : "") + j.title + "（" + j.company + (j.location ? " / " + j.location : "") + "）担当: " + salesOf_(j) + " / 最終確認: " + checked;
     });
     msg = "[info][title]📋 SP会議用: 募集中求人の確認リスト[/title]" +
       "現在「急募」「募集中」の求人は " + jobs.length + " 件です。\n" +
       "（🔴=14日以上未確認 / ⚠=7日以上未確認）\n\n" +
       lines.join("\n") + "\n\n" +
+      "求人のお問い合わせは、それぞれの担当へお願いします。\n" +
       "各求人がまだ募集中か確認し、アプリの求人プールで「✓ 確認済」を押してください。\n" +
       "募集が終わった求人は「編集」からステータスを「停止・クローズ」に変更してください。\n" +
       "https://seijj08.github.io/jinzai-matching/[/info]";
@@ -1340,13 +1345,14 @@ function notifyHighMatches_(cand) {
       .sort(function (a, b) { return b.m.score - a.m.score; });
     if (!hits.length) return;
     var lines = hits.slice(0, 5).map(function (x) {
-      return "・" + (x.j.jobCode ? x.j.jobCode + " " : "") + x.j.title + "（" + x.j.company + (x.j.location ? " / " + x.j.location : "") + "）" + x.m.score + "%";
+      return "・" + (x.j.jobCode ? x.j.jobCode + " " : "") + x.j.title + "（" + x.j.company + (x.j.location ? " / " + x.j.location : "") + "）" + x.m.score + "% 担当: " + salesOf_(x.j);
     });
     var msg = "[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]" +
       "人材: " + cand.name + (cand.nationality ? "（" + cand.nationality + "）" : "") +
       (cand.visa ? " / " + cand.visa : "") + "\n" +
       "適合求人 " + hits.length + "件:\n" + lines.join("\n") +
       (hits.length > 5 ? "\n…ほか" + (hits.length - 5) + "件" : "") +
+      "\n\n求人のお問い合わせは、それぞれの担当へお願いします。" +
       "\n\nアプリで確認: https://seijj08.github.io/jinzai-matching/[/info]";
     sendChatwork_(msg);
     Logger.log("🎯 高マッチ通知を送信(" + hits.length + "件)");
