@@ -1353,7 +1353,7 @@ function notifyHighMatches_(cand) {
       "適合求人 " + hits.length + "件:\n" + lines.join("\n") +
       (hits.length > 5 ? "\n…ほか" + (hits.length - 5) + "件" : "") +
       "\n\n求人のお問い合わせは、それぞれの担当へお願いします。" +
-      "\n\nアプリで確認: https://seijj08.github.io/jinzai-matching/[/info]";
+      "\n\nこの人材のページ: https://seijj08.github.io/jinzai-matching/?cand=" + encodeURIComponent(cand.id) + "\n[/info]";
     sendChatwork_(msg);
     Logger.log("🎯 高マッチ通知を送信(" + hits.length + "件)");
   } catch (e) { Logger.log("高マッチ通知エラー(登録処理は成立): " + e); }
