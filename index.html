@@ -160,7 +160,6 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     </tr></thead><tbody id="dashMatchBody"></tbody></table></div>
     <div id="dashMatchMore" style="text-align:center;margin-top:10px"></div>
   </div>
-  <div class="card"><h2>✅ マッチングが成立した人材</h2><div id="dashDone"></div></div>
 </section>
 
 <!-- 人材プール -->
@@ -762,15 +761,14 @@ let dashShowAll=false;
 function toggleDashMatches(){dashShowAll=!dashShowAll;renderDash();}
 function renderDash(){
   const open=DB.jobs.filter(isOpenJob);
-  const done=DB.cands.filter(c=>c.status==="マッチ済");
   const hits=DB.cands.filter(c=>c.status!=="マッチ済"&&!isInPool(c)).map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
     .sort((a,b)=>b.fits[0].m.score-a.fits[0].m.score||b.fits.length-a.fits.length);
   const sum=(a,k)=>a.reduce((n,j)=>n+(Number(j[k])||0),0);
   const stats=[
     ["急募・募集中の求人",open.length,"件"],["募集中の求人の募集枠",sum(open,"headcount"),"名"],
-    ["マッチした人材（80%以上）",hits.length,"名"],["選考中",DB.cands.filter(c=>c.status==="選考中").length,"名"],["内定",DB.cands.filter(c=>c.status==="内定").length,"名"]
+    ["マッチした人材（80%以上）",hits.length,"名"],["選考中",DB.cands.filter(c=>c.status==="選考中").length,"名","sel"],["内定",DB.cands.filter(c=>c.status==="内定").length,"名","offer"]
   ];
-  document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
+  document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"${s[3]?` role="button" tabindex="0" style="cursor:pointer" title="プールを開く" onclick="showTab('${s[3]}')" onkeydown="if(event.key==='Enter')this.click()"`:""}><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
 
   // 求人の稼働状況: 件数は全ステータス、一覧は動いている求人だけ
   document.getElementById("dashJobSummary").innerHTML=[...new Set([...JOB_STATUSES,...DB.jobs.map(j=>j.status).filter(Boolean)])].map(s=>{
@@ -803,11 +801,6 @@ function renderDash(){
     <td><button class="btn sm" style="white-space:nowrap" onclick="gotoRematch('${c.id}')">求人を比較 →</button></td>
   </tr>`).join("")||'<tr><td colspan="5" class="empty">マッチ率80%以上の人材はいません</td></tr>';
   document.getElementById("dashMatchMore").innerHTML=hits.length>DASH_MATCH_LIMIT?`<button class="btn gray" onclick="toggleDashMatches()">${dashShowAll?`上位${DASH_MATCH_LIMIT}名だけ表示`:`残り${hits.length-DASH_MATCH_LIMIT}名も表示`}</button>`:"";
-  document.getElementById("dashDone").innerHTML=done.map(c=>`<div class="match-row"><div class="match-head">
-    <button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button>
-    <span class="small">${esc([c.nationality,c.visa].filter(Boolean).join(" / "))}</span>
-    <span class="small">${c.sourceJob?"応募元の求人: "+esc(jobName(c.sourceJob)):""}</span>
-    <span style="flex:1"></span><button class="btn selbtn" onclick="moveStage('${c.id}','選考中','${c.sourceJob||""}')">選考中へ</button><button class="btn selbtn" onclick="moveStage('${c.id}','内定','${c.sourceJob||""}')">内定へ</button></div></div>`).join("")||'<div class="empty">成立した人材はまだいません</div>';
 }
 // ===== 選考中・内定のプール =====
 // 人材の status で管理し、どの求人の選考かを selJob、日付を selAt / offerAt に残す
