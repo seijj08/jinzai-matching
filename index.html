@@ -101,6 +101,8 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 .sumchip.on{border-color:var(--teal);background:#f0fdfa}
 .namelink{border:none;background:none;padding:0;font:inherit;font-weight:700;color:#1d4ed8;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
 .fsec{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--navy);border-bottom:1px solid var(--line);padding-bottom:4px;margin-top:6px}
+.dashtable td{font-size:13px}
+.dashtable .nw{white-space:nowrap}
 .b-urgent{background:#dc2626;color:#fff}
 @media(max-width:700px){nav button{padding:10px 10px;font-size:12px}main{padding:12px}}
 </style>
@@ -141,11 +143,21 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 <!-- ダッシュボード -->
 <section id="view-dash">
   <div class="grid cols4" id="dashStats"></div>
-  <div class="card" style="margin-top:16px"><h2>⚠️ アラート</h2><div id="dashAlerts"></div></div>
-  <div class="card"><h2>💡 未マッチ人材の再マッチング候補</h2>
-    <p class="small" style="margin-bottom:10px">「未マッチ」「辞退」「不採用」の人材について、募集中求人への適合数を自動探索しています。クリックで詳細比較へ。</p>
-    <div id="dashRematch"></div>
+  <div class="card" style="margin-top:16px"><h2>📋 求人の稼働状況</h2>
+    <div id="dashJobSummary" class="sumchips"></div>
+    <div id="dashJobAlert"></div>
+    <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
+      <th>求人ID</th><th>ステータス</th><th>企業・職種</th><th>勤務地</th><th>募集 / 内定</th><th>マッチした人材</th><th>営業担当</th><th>最終確認</th>
+    </tr></thead><tbody id="dashJobBody"></tbody></table></div>
   </div>
+  <div class="card"><h2>🎯 マッチした人材</h2>
+    <p class="small" style="margin-bottom:10px">急募・募集中の求人とマッチ率80%以上の人材です（Chatwork通知と同じ基準）。名前を押すと詳細が開きます。</p>
+    <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
+      <th>人材</th><th>在留資格・日本語</th><th>マッチした求人（高い順に3件まで）</th><th>件数</th><th></th>
+    </tr></thead><tbody id="dashMatchBody"></tbody></table></div>
+    <div id="dashMatchMore" style="text-align:center;margin-top:10px"></div>
+  </div>
+  <div class="card"><h2>✅ マッチングが成立した人材</h2><div id="dashDone"></div></div>
 </section>
 
 <!-- 人材プール -->
@@ -718,42 +730,67 @@ function evalMatch(c,j){
 }
 
 // ===== ダッシュボード =====
+// 人材とマッチ率80%以上の求人(高い順)。Chatworkの通知とダッシュボードで同じ基準を使う
+function highMatches(c,jobs){
+  return jobs.map(j=>({j,m:evalMatch(c,j)}))
+    .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=5) // 未入力だらけの高スコアは除く
+    .sort((a,b)=>b.m.score-a.m.score);
+}
+const DASH_MATCH_LIMIT=20;
+let dashShowAll=false;
+function toggleDashMatches(){dashShowAll=!dashShowAll;renderDash();}
 function renderDash(){
   const open=DB.jobs.filter(isOpenJob);
-  const unmatched=DB.cands.filter(c=>["未マッチ","辞退","不採用"].includes(c.status));
+  const done=DB.cands.filter(c=>c.status==="マッチ済");
+  const hits=DB.cands.filter(c=>c.status!=="マッチ済").map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
+    .sort((a,b)=>b.fits[0].m.score-a.fits[0].m.score||b.fits.length-a.fits.length);
+  const sum=(a,k)=>a.reduce((n,j)=>n+(Number(j[k])||0),0);
   const stats=[
-    ["登録人材",DB.cands.length,"名"],["未マッチ・再探索対象",unmatched.length,"名"],
-    ["求人",DB.jobs.length,"件"],["急募・募集中の求人",open.length,"件"]
+    ["急募・募集中の求人",open.length,"件"],["募集中の求人の募集枠",sum(open,"headcount"),"名"],
+    ["マッチした人材（80%以上）",hits.length,"名"],["マッチング成立",done.length,"名"]
   ];
   document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
-  const now=new Date(),alerts=[];
-  DB.cands.forEach(c=>{
-    if(c.visaExpiry){
-      const days=Math.ceil((new Date(c.visaExpiry)-now)/864e5);
-      if(days<0)alerts.push(`<div class="alert red">⛔ <b>${esc(c.name)}</b> の在留期限が超過しています（${c.visaExpiry}）</div>`);
-      else if(days<=90)alerts.push(`<div class="alert">⏰ <b>${esc(c.name)}</b> の在留期限まで残り${days}日（${c.visaExpiry}）</div>`);
-    }
-  });
-  const needCheck=DB.jobs.filter(j=>isOpenJob(j)&&jobCheckDays(j)>=7);
-  if(needCheck.length)alerts.push(`<div class="alert">📋 募集状況の確認が1週間以上されていない求人が <b>${needCheck.length}件</b> あります（求人プールの「募集確認」欄を見て、確認できたら「✓ 確認済」を押してください）</div>`);
-  document.getElementById("dashAlerts").innerHTML=alerts.join("")||'<div class="empty">アラートはありません</div>';
-  const rows=unmatched.map(c=>{
-    const fits=open.map(j=>({j,m:evalMatch(c,j)})).filter(x=>!x.m.hardNG&&x.m.score>=67).sort((a,b)=>b.m.score-a.m.score);
-    return {c,fits};
-  }).sort((a,b)=>b.fits.length-a.fits.length);
-  document.getElementById("dashRematch").innerHTML=rows.length?rows.map(r=>`
-    <div class="match-row">
-      <div class="match-head">
-        <span class="name">${esc(r.c.name)}</span>
-        <span class="badge b-gray">${esc(r.c.visa||"在留資格未設定")}</span>
-        <span class="badge ${r.c.status==="未マッチ"?"b-amber":"b-red"}">${esc(r.c.status)}</span>
-        <span class="small">${r.c.sourceJob?("流入元: "+esc(jobName(r.c.sourceJob))):""}</span>
-        <div class="spacer" style="flex:1"></div>
-        <span class="badge ${r.fits.length?"b-green":"b-red"}">${r.fits.length?`適合求人 ${r.fits.length}件`:"適合求人なし"}</span>
-        <button class="btn sm" onclick="gotoRematch('${r.c.id}')">求人を探索 →</button>
-      </div>
-      ${r.fits.slice(0,3).map(f=>`<div class="small" style="margin-top:6px">・${esc(jobLabel(f.j))} <b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b></div>`).join("")}
-    </div>`).join(""):'<div class="empty">再探索対象の人材はいません</div>';
+
+  // 求人の稼働状況: 件数は全ステータス、一覧は動いている求人だけ
+  document.getElementById("dashJobSummary").innerHTML=[...new Set([...JOB_STATUSES,...DB.jobs.map(j=>j.status).filter(Boolean)])].map(s=>{
+    const a=DB.jobs.filter(j=>j.status===s);
+    return a.length?`<button class="sumchip" data-status="${esc(s)}" title="求人プールで見る" onclick="gotoJobStatus(this.dataset.status)"><b>${a.length}</b>件 ${esc(s)}<br>募集枠 ${sum(a,"headcount")}名</button>`:"";
+  }).join("");
+  const needCheck=open.filter(j=>jobCheckDays(j)>=7).length;
+  document.getElementById("dashJobAlert").innerHTML=needCheck?`<div class="alert">募集状況を1週間以上確認していない求人が <b>${needCheck}件</b> あります。確認できたら「✓ 確認済」を押してください。</div>`:"";
+  const fitCount={};
+  hits.forEach(h=>h.fits.forEach(f=>{fitCount[f.j.id]=(fitCount[f.j.id]||0)+1;}));
+  const active=sortJobs(DB.jobs.filter(j=>isOpenJob(j)||j.status==="選考中"||j.status==="要確認"));
+  document.getElementById("dashJobBody").innerHTML=active.map(j=>`<tr>
+    <td class="nw"><b>${esc(j.jobCode||"-")}</b></td>
+    <td><span class="badge ${JOB_STATUS_BADGE[j.status]||"b-gray"}">${esc(j.status)}</span></td>
+    <td><b>${esc(j.company)}</b><div class="small">${esc(j.title||j.jobType||"")}</div></td>
+    <td>${esc(j.location||"-")}</td>
+    <td class="nw">${esc(j.headcount??"-")}名 / ${esc(j.offerCount??"-")}${j.offerCount==null?"":"名"}</td>
+    <td class="nw">${isOpenJob(j)?`<button type="button" class="namelink" title="この求人に合う人材を見る" onclick="gotoJobMatch('${j.id}')">${fitCount[j.id]||0}名</button>`:"-"}</td>
+    <td>${j.sales?esc(j.sales):'<span class="badge b-amber">未入力</span>'}</td>
+    <td class="nw">${isOpenJob(j)?`${jobCheckBadge(j)} <button class="btn sm gray" onclick="markJobChecked('${j.id}')">✓ 確認済</button>`:"-"}</td>
+  </tr>`).join("")||'<tr><td colspan="8" class="empty">動いている求人はありません</td></tr>';
+
+  // マッチした人材
+  const person=c=>`<button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button><div class="small">${esc(c.nationality||"-")}</div>`;
+  document.getElementById("dashMatchBody").innerHTML=(dashShowAll?hits:hits.slice(0,DASH_MATCH_LIMIT)).map(({c,fits})=>`<tr>
+    <td>${person(c)}${c.status&&c.status!=="未マッチ"?`<span class="badge b-gray">${esc(c.status)}</span>`:""}</td>
+    <td>${esc(c.visa||"在留資格未設定")}<div class="small">${esc(c.jpLevel||"日本語未入力")}</div></td>
+    <td>${fits.slice(0,3).map(f=>`<div><b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b> ${f.j.jobCode?esc(f.j.jobCode)+" ":""}${esc(jobLabel(f.j))} <span class="small">担当: ${esc(f.j.sales||"未入力")}</span></div>`).join("")}</td>
+    <td class="nw">${fits.length}件</td>
+    <td><button class="btn sm" style="white-space:nowrap" onclick="gotoRematch('${c.id}')">求人を比較 →</button></td>
+  </tr>`).join("")||'<tr><td colspan="5" class="empty">マッチ率80%以上の人材はいません</td></tr>';
+  document.getElementById("dashMatchMore").innerHTML=hits.length>DASH_MATCH_LIMIT?`<button class="btn gray" onclick="toggleDashMatches()">${dashShowAll?`上位${DASH_MATCH_LIMIT}名だけ表示`:`残り${hits.length-DASH_MATCH_LIMIT}名も表示`}</button>`:"";
+  document.getElementById("dashDone").innerHTML=done.map(c=>`<div class="match-row"><div class="match-head">
+    <button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button>
+    <span class="small">${esc([c.nationality,c.visa].filter(Boolean).join(" / "))}</span>
+    <span class="small">${c.sourceJob?"応募元の求人: "+esc(jobName(c.sourceJob)):""}</span></div></div>`).join("")||'<div class="empty">成立した人材はまだいません</div>';
+}
+function gotoJobStatus(s){
+  showTab("job");
+  document.getElementById("jFilterStatus").value=s;
+  renderJobs();
 }
 function jobName(id){const j=DB.jobs.find(x=>x.id===id);return j?jobLabel(j):"(削除済)";}
 function gotoRematch(cid){
@@ -875,10 +912,7 @@ function notifyMatch(c){
 // 新規登録した人材にマッチ率80%以上の募集中求人があればChatworkに通知
 function notifyHighMatch(c){
   if(!NOTIFY_URL)return;
-  const hits=DB.jobs.filter(isOpenJob)
-    .map(j=>({j,m:evalMatch(c,j)}))
-    .filter(x=>!x.m.hardNG&&x.m.score>=80&&x.m.denom>=5) // 未入力だらけの高スコアでは通知しない
-    .sort((a,b)=>b.m.score-a.m.score);
+  const hits=highMatches(c,DB.jobs.filter(isOpenJob));
   if(!hits.length)return;
   const lines=hits.slice(0,5).map(x=>`・${x.j.jobCode?x.j.jobCode+" ":""}${x.j.title}（${x.j.company}${x.j.location?` / ${x.j.location}`:""}）${x.m.score}% 担当: ${x.j.sales||"未入力"}`);
   const msg=`[info][title]🎯 マッチ率80%以上の人材が登録されました[/title]人材: ${c.name}${c.nationality?`（${c.nationality}）`:""}${c.visa?` / ${c.visa}`:""}\n適合求人 ${hits.length}件:\n${lines.join("\n")}${hits.length>5?`\n…ほか${hits.length-5}件`:""}\n\n求人のお問い合わせは、それぞれの担当へお願いします。\nこの人材のページ: ${candUrl(c)}\n[/info]`;
