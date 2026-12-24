@@ -21,8 +21,8 @@ header .spacer{flex:1}
 .hbtn:hover{background:rgba(255,255,255,.25)}
 #syncDot{width:9px;height:9px;border-radius:50%;background:#94a3b8;display:inline-block;margin-right:4px}
 #syncDot.on{background:#4ade80}
-nav{background:#fff;border-bottom:1px solid var(--line);padding:0 20px;display:flex;gap:4px;position:sticky;top:46px;z-index:49}
-nav button{border:none;background:none;padding:12px 18px;font-size:14px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent;font-weight:600}
+nav{background:#fff;border-bottom:1px solid var(--line);padding:0 20px;display:flex;overflow-x:auto;gap:4px;position:sticky;top:46px;z-index:49}
+nav button{white-space:nowrap;border:none;background:none;padding:12px 18px;font-size:14px;cursor:pointer;color:var(--muted);border-bottom:3px solid transparent;font-weight:600}
 nav button.active{color:var(--navy);border-bottom-color:var(--teal)}
 main{padding:20px;max-width:1280px;margin:0 auto}
 main.wide{max-width:1680px}
@@ -102,6 +102,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
 .namelink{border:none;background:none;padding:0;font:inherit;font-weight:700;color:#1d4ed8;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
 .fsec{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--navy);border-bottom:1px solid var(--line);padding-bottom:4px;margin-top:6px}
 .dashtable td{font-size:13px}
+.selbtn{padding:2px 8px;font-size:11px;margin:2px 0 2px 4px;white-space:nowrap}
 .dashtable .nw{white-space:nowrap}
 .b-urgent{background:#dc2626;color:#fff}
 @media(max-width:700px){nav button{padding:10px 10px;font-size:12px}main{padding:12px}}
@@ -137,6 +138,8 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
   <button id="tab-cand" onclick="showTab('cand')">👥 人材プール</button>
   <button id="tab-job" onclick="showTab('job')">📋 求人プール</button>
   <button id="tab-match" onclick="showTab('match')">🔍 マッチング</button>
+  <button id="tab-sel" onclick="showTab('sel')">🗣️ 選考中 <span id="selCount"></span></button>
+  <button id="tab-offer" onclick="showTab('offer')">🎉 内定 <span id="offerCount"></span></button>
 </nav>
 <main>
 
@@ -151,7 +154,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
     </tr></thead><tbody id="dashJobBody"></tbody></table></div>
   </div>
   <div class="card"><h2>🎯 マッチした人材</h2>
-    <p class="small" style="margin-bottom:10px">急募・募集中の求人とマッチ率80%以上の人材です（Chatwork通知と同じ基準）。名前を押すと詳細が開きます。</p>
+    <p class="small" style="margin-bottom:10px">急募・募集中の求人とマッチ率80%以上の人材です（Chatwork通知と同じ基準）。名前を押すと詳細が開き、「選考中へ」を押すとその求人の選考中プールに移ります。</p>
     <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
       <th>人材</th><th>在留資格・日本語</th><th>マッチした求人（高い順に3件まで）</th><th>件数</th><th></th>
     </tr></thead><tbody id="dashMatchBody"></tbody></table></div>
@@ -165,7 +168,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
   <div class="toolbar">
     <div class="filters">
       <input type="text" id="cSearch" placeholder="氏名・国籍・電話・求人IDで検索" oninput="renderCands()">
-      <select id="cFilterStatus" onchange="renderCands()"><option value="">全ステータス</option><option>未マッチ</option><option>選考中</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select>
+      <select id="cFilterStatus" onchange="renderCands()"><option value="">全ステータス</option><option>未マッチ</option><option>選考中</option><option>内定</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select>
       <select id="cFilterVisa" onchange="renderCands()"><option value="">全在留資格</option></select>
       <select id="cFilterQual" onchange="renderCands()"><option value="">全資格</option></select>
     </div>
@@ -221,6 +224,24 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
   </div>
   <div id="matchResults"></div>
 </section>
+
+<!-- 選考中・内定のプール -->
+<section id="view-sel" style="display:none">
+  <div class="card"><h2>🗣️ 選考中の人材プール</h2>
+    <p class="small" style="margin-bottom:10px">ダッシュボードやマッチングの「選考中へ」を押した人材です。内定したら「内定へ」を押してください。</p>
+    <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
+      <th>人材</th><th>在留資格・日本語</th><th>選考中の求人</th><th>営業担当</th><th>選考に進んだ日</th><th>操作</th>
+    </tr></thead><tbody id="selBody"></tbody></table></div>
+  </div>
+</section>
+<section id="view-offer" style="display:none">
+  <div class="card"><h2>🎉 内定の人材プール</h2>
+    <p class="small" style="margin-bottom:10px">選考中のプールで「内定へ」を押した人材です。</p>
+    <div style="overflow-x:auto"><table class="dashtable"><thead><tr>
+      <th>人材</th><th>在留資格・日本語</th><th>内定した求人</th><th>営業担当</th><th>内定日</th><th>操作</th>
+    </tr></thead><tbody id="offerBody"></tbody></table></div>
+  </div>
+</section>
 </main>
 
 <!-- 人材モーダル -->
@@ -259,7 +280,7 @@ label{font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bot
       <div class="fitem"><label for="f_visaRemain">特定技能の残り期間</label><input type="text" id="f_visaRemain" placeholder="例: 3年" style="width:100%"></div>
       <div class="fitem"><label for="f_appliedCode">応募した求人ID（フォームの求人コード）</label><input type="text" id="f_appliedCode" placeholder="例: CS-003" style="width:100%"></div>
       <div class="fitem"><label for="f_consent">個人情報提供への同意</label><select id="f_consent" style="width:100%"><option value="">未確認</option><option>同意する</option><option>同意しない</option></select></div>
-      <div class="fitem"><label>ステータス</label><select id="f_status" style="width:100%"><option>未マッチ</option><option>選考中</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select></div>
+      <div class="fitem"><label>ステータス</label><select id="f_status" style="width:100%"><option>未マッチ</option><option>選考中</option><option>内定</option><option>マッチ済</option><option>辞退</option><option>不採用</option></select></div>
       <div class="fitem"><label>応募元求人（流入元）</label><select id="f_source" style="width:100%"><option value="">なし</option></select></div>
       <div class="fitem wide"><label>メモ</label><textarea id="f_memo"></textarea></div>
     </div>
@@ -581,11 +602,11 @@ function setupDropzone(id,handler){
   z.addEventListener("dragleave",()=>z.classList.remove("drag"));
   z.addEventListener("drop",e=>{e.preventDefault();z.classList.remove("drag");if(e.dataTransfer.files[0])handler(e.dataTransfer.files[0]);});
 }
-function renderAll(){renderDash();renderCands();renderJobs();refreshMatchTargets();renderMatch();}
+function renderAll(){renderDash();renderPools();renderCands();renderJobs();refreshMatchTargets();renderMatch();}
 
 // ===== タブ =====
 function showTab(t){
-  ["dash","cand","job","match"].forEach(x=>{
+  ["dash","cand","job","match","sel","offer"].forEach(x=>{
     document.getElementById("view-"+x).style.display=x===t?"":"none";
     document.getElementById("tab-"+x).classList.toggle("active",x===t);
   });
@@ -742,12 +763,12 @@ function toggleDashMatches(){dashShowAll=!dashShowAll;renderDash();}
 function renderDash(){
   const open=DB.jobs.filter(isOpenJob);
   const done=DB.cands.filter(c=>c.status==="マッチ済");
-  const hits=DB.cands.filter(c=>c.status!=="マッチ済").map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
+  const hits=DB.cands.filter(c=>c.status!=="マッチ済"&&!isInPool(c)).map(c=>({c,fits:highMatches(c,open)})).filter(x=>x.fits.length)
     .sort((a,b)=>b.fits[0].m.score-a.fits[0].m.score||b.fits.length-a.fits.length);
   const sum=(a,k)=>a.reduce((n,j)=>n+(Number(j[k])||0),0);
   const stats=[
     ["急募・募集中の求人",open.length,"件"],["募集中の求人の募集枠",sum(open,"headcount"),"名"],
-    ["マッチした人材（80%以上）",hits.length,"名"],["マッチング成立",done.length,"名"]
+    ["マッチした人材（80%以上）",hits.length,"名"],["選考中",DB.cands.filter(c=>c.status==="選考中").length,"名"],["内定",DB.cands.filter(c=>c.status==="内定").length,"名"]
   ];
   document.getElementById("dashStats").innerHTML=stats.map(s=>`<div class="stat"><div class="num">${s[1]}<span style="font-size:13px;font-weight:500"> ${s[2]}</span></div><div class="lbl">${s[0]}</div></div>`).join("");
 
@@ -777,7 +798,7 @@ function renderDash(){
   document.getElementById("dashMatchBody").innerHTML=(dashShowAll?hits:hits.slice(0,DASH_MATCH_LIMIT)).map(({c,fits})=>`<tr>
     <td>${person(c)}${c.status&&c.status!=="未マッチ"?`<span class="badge b-gray">${esc(c.status)}</span>`:""}</td>
     <td>${esc(c.visa||"在留資格未設定")}<div class="small">${esc(c.jpLevel||"日本語未入力")}</div></td>
-    <td>${fits.slice(0,3).map(f=>`<div><b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b> ${f.j.jobCode?esc(f.j.jobCode)+" ":""}${esc(jobLabel(f.j))} <span class="small">担当: ${esc(f.j.sales||"未入力")}</span></div>`).join("")}</td>
+    <td>${fits.slice(0,3).map(f=>`<div><b style="color:${f.m.score>=84?"var(--ok)":"var(--warn)"}">${f.m.score}%</b> ${f.j.jobCode?esc(f.j.jobCode)+" ":""}${esc(jobLabel(f.j))} <span class="small">担当: ${esc(f.j.sales||"未入力")}</span> ${selBtn(c.id,f.j.id)}</div>`).join("")}</td>
     <td class="nw">${fits.length}件</td>
     <td><button class="btn sm" style="white-space:nowrap" onclick="gotoRematch('${c.id}')">求人を比較 →</button></td>
   </tr>`).join("")||'<tr><td colspan="5" class="empty">マッチ率80%以上の人材はいません</td></tr>';
@@ -785,7 +806,55 @@ function renderDash(){
   document.getElementById("dashDone").innerHTML=done.map(c=>`<div class="match-row"><div class="match-head">
     <button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button>
     <span class="small">${esc([c.nationality,c.visa].filter(Boolean).join(" / "))}</span>
-    <span class="small">${c.sourceJob?"応募元の求人: "+esc(jobName(c.sourceJob)):""}</span></div></div>`).join("")||'<div class="empty">成立した人材はまだいません</div>';
+    <span class="small">${c.sourceJob?"応募元の求人: "+esc(jobName(c.sourceJob)):""}</span>
+    <span style="flex:1"></span><button class="btn selbtn" onclick="moveStage('${c.id}','選考中','${c.sourceJob||""}')">選考中へ</button><button class="btn selbtn" onclick="moveStage('${c.id}','内定','${c.sourceJob||""}')">内定へ</button></div></div>`).join("")||'<div class="empty">成立した人材はまだいません</div>';
+}
+// ===== 選考中・内定のプール =====
+// 人材の status で管理し、どの求人の選考かを selJob、日付を selAt / offerAt に残す
+function isInPool(c){return c.status==="選考中"||c.status==="内定";}
+function poolJob(c){return DB.jobs.find(j=>j.id===c.selJob);}
+function poolJobName(c){const j=poolJob(c);return j?`${j.jobCode?j.jobCode+" ":""}${jobLabel(j)}`:(c.selJob?"(削除された求人)":"求人未設定");}
+function stampStage(c){
+  const now=new Date().toISOString();
+  if(c.status==="選考中"){c.selAt=now;delete c.offerAt;}
+  if(c.status==="内定")c.offerAt=now;
+}
+function selBtn(cid,jid){return `<button class="btn selbtn" onclick="moveStage('${cid}','選考中','${jid}')">選考中へ</button>`;}
+const movingCands=new Set(); // 保存中の二度押しを防ぐ
+async function moveStage(cid,status,jid){
+  const c=DB.cands.find(x=>x.id===cid);
+  if(!c||movingCands.has(cid))return;
+  if(jid&&isInPool(c)&&c.selJob&&c.selJob!==jid&&!confirm(`${c.name}さんは「${poolJobName(c)}」で${c.status}です。この求人の選考中に変えますか？`))return;
+  const n={...c,status};
+  if(jid)n.selJob=jid;
+  if(status==="選考中"&&c.status==="内定"&&!jid)delete n.offerAt; // 内定から戻すときは、選考に進んだ日を残す
+  else stampStage(n);
+  movingCands.add(cid);
+  try{
+    if(!await upsertRow("gm_cands",n))return;
+    DB.cands=DB.cands.map(x=>x.id===cid?n:x);renderAll();
+    toast(`${n.name}さんを「${status}」に移しました`);
+  }finally{movingCands.delete(cid);}
+}
+function endSelection(cid,el){
+  const v=el.value;el.value="";
+  if(v)moveStage(cid,v);
+}
+function renderPools(){
+  const row=(c,date,ops)=>{const j=poolJob(c);return `<tr>
+    <td><button type="button" class="namelink" title="人材の詳細を見る" onclick="openCandView('${c.id}')">${esc(c.name)}</button><div class="small">${esc(c.nationality||"-")}</div></td>
+    <td>${esc(c.visa||"在留資格未設定")}<div class="small">${esc(c.jpLevel||"日本語未入力")}</div></td>
+    <td>${esc(poolJobName(c))}${j&&j.location?`<div class="small">${esc(j.location)}</div>`:""}</td>
+    <td>${j&&j.sales?esc(j.sales):'<span class="badge b-amber">未入力</span>'}</td>
+    <td class="nw">${date?fmtDate(date):"-"}</td><td class="nw">${ops}</td></tr>`;};
+  const fill=(status,key,bodyId,countId,ops,empty)=>{
+    const list=DB.cands.filter(c=>c.status===status).sort((a,b)=>(b[key]||"").localeCompare(a[key]||""));
+    document.getElementById(countId).textContent=list.length?`(${list.length})`:"";
+    document.getElementById(bodyId).innerHTML=list.map(c=>row(c,c[key],ops(c))).join("")||`<tr><td colspan="6" class="empty">${empty}</td></tr>`;
+  };
+  const end=c=>`<select aria-label="選考を終える" onchange="endSelection('${c.id}',this)"><option value="">選考を終える…</option><option>不採用</option><option>辞退</option><option value="未マッチ">未マッチに戻す</option></select>`;
+  fill("選考中","selAt","selBody","selCount",c=>`<button class="btn sm" onclick="moveStage('${c.id}','内定')">🎉 内定へ</button> ${end(c)}`,"選考中の人材はいません");
+  fill("内定","offerAt","offerBody","offerCount",c=>`<button class="btn sm gray" onclick="moveStage('${c.id}','選考中')">選考中に戻す</button> <select aria-label="内定を取り消す" onchange="endSelection('${c.id}',this)"><option value="">内定を取り消す…</option><option>辞退</option><option value="未マッチ">未マッチに戻す</option></select>`,"内定した人材はいません");
 }
 function gotoJobStatus(s){
   showTab("job");
@@ -820,7 +889,7 @@ function renderCands(){
     .sort((a,b)=>{const r=(a.createdAt||"").localeCompare(b.createdAt||"");return candSortDir==="desc"?-r:r;});
   const th=document.getElementById("thCreated");
   if(th)th.textContent="登録日 "+(candSortDir==="desc"?"▼":"▲");
-  const sb2={"未マッチ":"b-amber","選考中":"b-blue","マッチ済":"b-green","辞退":"b-red","不採用":"b-red"};
+  const sb2={"未マッチ":"b-amber","選考中":"b-blue","内定":"b-green","マッチ済":"b-green","辞退":"b-red","不採用":"b-red"};
   document.getElementById("candBody").innerHTML=list.length?list.map(c=>`<tr>
     <td style="white-space:nowrap">${fmtDate(c.createdAt)}</td>
     <td><b>${esc(c.name)}</b><br><span class="small">${esc(c.nationality||"-")}${c.residence?` / ${esc(c.residence)}在住`:""}${c.expYears?` / 経験${c.expYears}年`:""}${codeTokens(c.appliedJobCode).length?`<br>応募: ${esc(c.appliedJobCode)}${c.sourceJob?"":' <span title="この募集コードの求人がまだ求人プールにありません">（求人未登録）</span>'}`:""}</span></td>
@@ -859,6 +928,7 @@ function openCandView(id){
   document.getElementById("candViewBody").innerHTML=
     sec("基本情報",[["ステータス",c.status],["国籍",c.nationality],["性別",c.gender],["生年月日",c.birth],["現在の居住国",c.residence],["現住所",c.address],["初めて来日した日",c.arrivalDate],["登録日",fmtDate(c.createdAt)]])+
     sec("在留資格・日本語・資格",[["在留資格",c.visa],["在留期限",c.visaExpiry],["特定技能の残り期間",c.visaRemain],["日本語レベル",c.jpLevel],["保有資格",(c.quals||[]).join("\n")],["介護経験年数",c.expYears?c.expYears+"年":""]])+
+    (isInPool(c)?sec("選考",[["選考・内定の求人",poolJobName(c)],["選考に進んだ日",c.selAt?fmtDate(c.selAt):""],["内定日",c.status==="内定"&&c.offerAt?fmtDate(c.offerAt):""]]):"")+
     sec("希望条件",[["希望分野",desiredFields(c).join("・")],["希望勤務地",c.desiredLoc],["希望月給",c.desiredSalary?c.desiredSalary+"万円":""],["夜勤",c.night]])+
     sec("連絡先・現在の仕事",[["電話",c.phone],["現地携帯・WhatsApp",c.phoneLocal],["メール",c.email],["現在の仕事",c.currentJob],["現在の勤務先",c.currentCompany]])+
     sec("応募・同意",[["応募した求人ID",c.appliedJobCode],["応募元求人（流入元）",c.sourceJob?jobName(c.sourceJob):""],["個人情報提供への同意",c.consent||"未確認"]])+
@@ -920,7 +990,8 @@ function notifyHighMatch(c){
 }
 async function saveCand(){
   if(!gV("f_name")){toast("氏名は必須です");return;}
-  const prevStatus=editCandId?((DB.cands.find(x=>x.id===editCandId)||{}).status||""):"";
+  const old=editCandId?(DB.cands.find(x=>x.id===editCandId)||{}):{};
+  const prevStatus=old.status||"";
   const c={
     id:editCandId||uid(),name:gV("f_name"),kana:gV("f_kana"),nationality:gV("f_nationality"),birth:gV("f_birth"),
     gender:gV("f_gender"),visa:gV("f_visa"),visaExpiry:gV("f_visaExpiry"),jpLevel:gV("f_jp"),
@@ -929,8 +1000,10 @@ async function saveCand(){
     expYears:gV("f_exp"),desiredLoc:gV("f_loc"),desiredSalary:Number(gV("f_salary"))||null,night:gV("f_night"),
     phone:gV("f_phone"),email:gV("f_email"),status:gV("f_status"),sourceJob:gV("f_source"),memo:gV("f_memo"),
     ...Object.fromEntries(CAND_EXTRA.map(([el,k])=>[k,gV(el)])),
-    createdAt:editCandId?(DB.cands.find(x=>x.id===editCandId)||{}).createdAt:new Date().toISOString()
+    createdAt:editCandId?old.createdAt:new Date().toISOString()
   };
+  ["selJob","selAt","offerAt"].forEach(k=>{if(old[k])c[k]=old[k];}); // 選考中・内定の記録は編集しても残す
+  if(c.status!==prevStatus)stampStage(c);
   if(!await upsertRow("gm_cands",c))return;
   if(c.status==="マッチ済"&&prevStatus!=="マッチ済")notifyMatch(c);
   if(!editCandId)notifyHighMatch(c); // 新規登録時のみ高マッチ通知(編集時は送らない)
@@ -1290,12 +1363,12 @@ function renderMatch(){
     const j=DB.jobs.find(x=>x.id===tid);if(!j){box.innerHTML="";return;}
     let cands=DB.cands;
     if(onlyOpen)cands=cands.filter(c=>["未マッチ","辞退","不採用","選考中"].includes(c.status));
-    rows=cands.map(c=>({label:`${c.name}`,sub:`${c.nationality||""} / ${c.visa||"在留資格未設定"} / ${c.jpLevel||"JLPTなし"} / ${c.status}`,m:evalMatch(c,j),id:c.id,type:"cand"}));
+    rows=cands.map(c=>({label:`${c.name}`,sub:`${c.nationality||""} / ${c.visa||"在留資格未設定"} / ${c.jpLevel||"JLPTなし"} / ${c.status}`,m:evalMatch(c,j),id:c.id,type:"cand",c,jid:j.id}));
   }else{
     const c=DB.cands.find(x=>x.id===tid);if(!c){box.innerHTML="";return;}
     let jobs=DB.jobs;
     if(onlyOpen)jobs=jobs.filter(isOpenJob);
-    rows=jobs.map(j=>({label:jobLabel(j),sub:[j.jobCode,j.status,j.location||"勤務地未設定",fmtSalaryRange(j)==="-"?"月給未入力":fmtSalaryRange(j),j.target].filter(Boolean).join(" / "),m:evalMatch(c,j),id:j.id,type:"job"}));
+    rows=jobs.map(j=>({label:jobLabel(j),sub:[j.jobCode,j.status,j.location||"勤務地未設定",fmtSalaryRange(j)==="-"?"月給未入力":fmtSalaryRange(j),j.target].filter(Boolean).join(" / "),m:evalMatch(c,j),id:j.id,type:"job",c,jid:j.id}));
   }
   rows.sort((a,b)=>(a.m.hardNG?1:0)-(b.m.hardNG?1:0)||b.m.score-a.m.score);
   box.innerHTML=rows.length?rows.map(r=>{
@@ -1309,6 +1382,7 @@ function renderMatch(){
         <span class="small">${esc(r.sub)}</span>
         ${r.m.hardNG?`<span class="badge b-red">不可（${r.m.checks.filter(x=>x.hard&&x.state==="ng").map(x=>x.k).join("・")}）</span>`:(p===100&&!r.m.unknown?'<span class="badge b-green">完全マッチ</span>':"")}
         ${r.m.fromTrainee&&!r.m.hardNG?'<span class="badge b-amber">特定技能への切替が前提</span>':""}
+        ${isInPool(r.c)&&r.c.selJob===r.jid?`<span class="badge b-blue">この求人で${esc(r.c.status)}</span>`:(r.m.hardNG||r.c.status==="内定"?"":selBtn(r.c.id,r.jid))}
       </div>
       <div style="margin-top:8px">${r.m.checks.map(chipHtml).join("")}</div>
       <div class="small" style="margin-top:6px">${r.m.checks.filter(x=>x.state==="ng").map(x=>`<div>✕ <b>${x.k}</b>: ${esc(x.d)}</div>`).join("")||"判定できた条件はすべて適合しています"}</div>
